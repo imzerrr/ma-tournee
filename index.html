@@ -968,6 +968,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ico = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
+const DEMO_V = 2;
 const KEY = 'mt-state-v1', MEMO = 'mt-memo-v1', MAT = 'mt-matrix-v1';
 const GEO = 'https://data.geopf.fr/geocodage';
 const OSRM = ['https://router.project-osrm.org', 'https://routing.openstreetmap.de/routed-car'];
@@ -1026,7 +1027,6 @@ const DEMO = {
     ["Rue de la Butte 78640 Villiers-Saint-Frédéric", 48.818047, 1.895222],
     ["Rue des Ecoles 78850 Thiverval-Grignon", 48.844523, 1.942197, "Colis lourd"],
     ["Rue de Rougemont 78850 Thiverval-Grignon", 48.848128, 1.917052],
-    ["Rue Basse 78640 Neauphle-le-Vieux", 48.813928, 1.863922],
     ["Grande Rue 78850 Thiverval-Grignon", 48.851429, 1.917685],
     ["Rue des Rosiers 78640 Villiers-Saint-Frédéric", 48.818292, 1.897034],
     ["Rue de Coignières 78760 Jouars-Pontchartrain", 48.780433, 1.890893],
@@ -1529,7 +1529,7 @@ function setStart(x) { clearDemo(); S.start = { label: x.label, lat: x.lat, lng:
 function setEnd(x) { S.end = { label: x.label, lat: x.lat, lng: x.lng }; S.opt = null; routeGeo = null; save(); render(); fillSettings(); toast('Arrivée enregistrée', { kind: 'ok' }); }
 function loadDemo(silent) {
   for (const s of S.stops) if (s.photo) dropPhoto(s.photo);
-  S = Object.assign(def(), { time: S.time || '08:30', svc: S.svc ?? 2, nav: S.nav, group: S.group, demo: true });
+  S = Object.assign(def(), { time: S.time || '08:30', svc: S.svc ?? 2, nav: S.nav, group: S.group, demo: true, demoV: DEMO_V });
   S.start = Object.assign({}, DEMO.start);
   for (const [label, lat, lng, note, win] of DEMO.stops) addStop({ label, lat, lng, banId: null }, { note: note || '', win: win || null, src: 'demo' });
   setMat(null); store.set(MAT, null); routeGeo = null; fitSig = '';
@@ -1538,7 +1538,7 @@ function loadDemo(silent) {
 }
 async function askDemo() {
   if (S.stops.length && !S.demo) {
-    const v = await ask('Tournée d’exemple', 'Ta tournée actuelle et ses photos seront remplacées par l’exemple de 77 arrêts.', [{ label: 'Remplacer par l’exemple', danger: true, value: 'ok' }]);
+    const v = await ask('Tournée d’exemple', `Ta tournée actuelle et ses photos seront remplacées par l’exemple de ${DEMO.stops.length} arrêts.`, [{ label: 'Remplacer par l’exemple', danger: true, value: 'ok' }]);
     if (v !== 'ok') return;
   }
   loadDemo(false); show('prep');
@@ -1810,7 +1810,7 @@ function renderPrep() {
     }
     oc = `<div class="card optok"><div class="ok-top"><span class="ok-ic">${ico('check')}</span><div><b>Tournée optimisée</b><span>${km(sc.dist)} · ${dur(sc.travel)} de route${S.opt.group ? ' · par commune' : ''}</span></div><button class="link" data-act="opt">Refaire</button></div>${gain}${S.opt.src === 'osrm' ? '' : '<p class="srcp">Calculé sans réseau, à vol d’oiseau : refais-le quand tu as du réseau.</p>'}</div>`;
   }
-  if (S.demo && all.length) oc += `<div class="card strip" style="margin-top:12px">${ico('spark')}<p>Tournée d’exemple : 77 arrêts sur de vraies rues autour de Beynes et Neauphle, avec 2 relais. Ton premier vrai colis l’efface.</p></div>`;
+  if (S.demo && all.length) oc += `<div class="card strip" style="margin-top:12px">${ico('spark')}<p>Tournée d’exemple : ${DEMO.stops.length} arrêts sur de vraies rues autour de Beynes et Neauphle, avec 2 relais. Ton premier vrai colis l’efface.</p></div>`;
   $('#opt').innerHTML = oc;
   const ver = all.filter(s => s.status === 'todo' && (!located(s) || s.verify)), miss = sc ? sc.miss : [];
   let nt = '';
@@ -2061,7 +2061,8 @@ window.addEventListener('online', () => geocode('paris', { limit: 1 }).catch(() 
 window.addEventListener('offline', () => setNet(false));
 try { matchMedia('(prefers-color-scheme: dark)').addEventListener('change', () => { if (view === 'map') renderMap(); }); } catch (e) {}
 
-if (!saved) loadDemo(true); else render();
+// l'exemple a changé (ex. sans Neauphle-le-Vieux) : on recharge le nouveau
+if (!saved || (S.demo && S.demoV !== DEMO_V)) loadDemo(true); else render();
 geocode('paris', { limit: 1 }).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 }
