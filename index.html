@@ -522,7 +522,9 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
-const def = () => ({ v: 1, start: null, endMode: 'loop', end: null, time: '08:30', svc: 2, stops: [], order: [], opt: null, hist: [], demo: false });
+// Dépôt par défaut : agence DPD de Trappes, départ et retour
+const DEPOT = { label: 'DPD Trappes, 27bis Avenue Roger Hennequin 78190 Trappes', lat: 48.763384, lng: 1.985254 };
+const def = () => ({ v: 1, start: Object.assign({}, DEPOT), endMode: 'loop', end: null, time: '08:30', svc: 2, stops: [], order: [], opt: null, hist: [], demo: false });
 const saved = store.get(KEY);
 let S = Object.assign(def(), saved && typeof saved === 'object' ? saved : {});
 let memo = store.get(MEMO) || {};
@@ -531,7 +533,7 @@ let mat = null, matIdx = null, net = null, view = 'prep', map = null, layer = nu
 // Tournée d'exemple : vraies rues (Base Adresse Nationale) de Beynes, Villiers-Saint-Frédéric, Neauphle,
 // Jouars-Pontchartrain, Thiverval-Grignon et Saint-Germain-de-la-Grange, positionnées au niveau de la rue, + 2 relais Pickup
 const DEMO = {
-  start: { label: 'Départ (exemple), Neauphle-le-Château 78640', lat: 48.81500, lng: 1.90400 },
+  start: DEPOT,
   stops: [
     ["Rue de Chambord 78760 Jouars-Pontchartrain", 48.784194, 1.92739],
     ["Rue du Moulin 78760 Jouars-Pontchartrain", 48.772014, 1.891503],
