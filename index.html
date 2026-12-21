@@ -968,7 +968,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ico = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
-const DEMO_V = 2;
+const DEMO_V = 3;
 const KEY = 'mt-state-v1', MEMO = 'mt-memo-v1', MAT = 'mt-matrix-v1';
 const GEO = 'https://data.geopf.fr/geocodage';
 const OSRM = ['https://router.project-osrm.org', 'https://routing.openstreetmap.de/routed-car'];
@@ -1043,6 +1043,8 @@ const DEMO = {
     ["Rue de Thiverval 78650 Beynes", 48.8597, 1.91148],
     ["Rue des Albatros 78650 Beynes", 48.852656, 1.900387],
     ["Rue de Chennevières 78760 Jouars-Pontchartrain", 48.796594, 1.908785],
+    ["Carrefour Market, Centre Commercial de la Petite Mauldre 78650 Beynes", 48.851749, 1.879062, "Relais : 5 colis"],
+    ["Librairie de la Petite Mauldre, Centre Commercial de la Petite Mauldre 78650 Beynes", 48.851749, 1.879062, "Relais : 3 colis"],
     ["Relais Pickup Good Bike, 3 Place Saint Martin 78650 Beynes", 48.8553, 1.8752, "Relais Pickup : 4 colis, fermé le lundi"],
     ["Rue Victor Hugo 78640 Saint-Germain-de-la-Grange", 48.823217, 1.899575],
     ["Rue de la Gouttière 78640 Neauphle-le-Château", 48.810992, 1.901318],
@@ -1610,7 +1612,7 @@ async function optimize(fromHere = false) {
   // « Finir une commune avant la suivante » : 20 minutes de pénalité à chaque changement de commune,
   // et un ordre de départ bloc par bloc (communes les plus proches d'abord) que l'optimisation affine sans les couper
   const cities = pts.map((p, i) => (i === 0 || i === end) ? '' : norm(cityOf(p.label)));
-  const C = S.group ? M.dur.map((row, i) => row.map((v, j) => cities[i] && cities[j] && cities[i] !== cities[j] ? v + 1200 : v)) : M.dur;
+  const C = S.group ? M.dur.map((row, i) => row.map((v, j) => cities[i] && cities[j] && cities[i] !== cities[j] ? v + 20000 : v)) : M.dur;
   let init = null;
   if (S.group) {
     const groups = new Map();
