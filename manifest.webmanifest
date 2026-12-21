@@ -1,0 +1,17 @@
+{
+  "name": "Ma Tournée",
+  "short_name": "Ma Tournée",
+  "description": "Tournée de livraison : scan des colis, optimisation, mode livraison.",
+  "lang": "fr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#081634",
+  "theme_color": "#1446d6",
+  "icons": [
+    { "src": "icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}
