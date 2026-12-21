@@ -1,0 +1,1129 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="theme-color" content="#1a4bd6">
+<title>Ma Tournée</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&display=swap">
+<link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY=" crossorigin="">
+<style>
+/* Ma Tournée, prototype. Panneaux bleus, cartouches jaunes des routes départementales. */
+:root{color-scheme:light dark;
+ --bg:light-dark(#ffffff,#0e1116);--ink:light-dark(#10151c,#e9edf2);--mute:light-dark(#596372,#9aa5b3);
+ --line:light-dark(#e2e6ec,#262d36);--soft:light-dark(#f2f4f7,#171c23);
+ --blue:light-dark(#1a4bd6,#86a6ff);--btn:light-dark(#1a4bd6,#2f5ae0);--sign:light-dark(#1a4bd6,#1d3d9e);--yel:#ffcf00;
+ --ok:light-dark(#0b7a50,#38c98a);--okbg:light-dark(#0b7a50,#13704a);--ko:light-dark(#c2410c,#ff9157);--warn:light-dark(#8f5400,#f5b942)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 Overpass,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;overflow-x:clip;padding-bottom:calc(84px + env(safe-area-inset-bottom));-webkit-tap-highlight-color:transparent}
+button,input,select,textarea{font:inherit;color:inherit}
+button{cursor:pointer}button:disabled{opacity:.45;cursor:default}
+:focus-visible{outline:3px solid var(--yel);outline-offset:2px}
+[hidden]{display:none!important}
+.wrap{max-width:720px;margin:0 auto;padding:0 16px}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
+</head>
+<body>
+
+<style>
+.top{background:var(--sign);color:#fff;padding:14px 0 16px}
+.top .wrap{display:flex;align-items:center;gap:10px}
+.top svg{width:32px;height:32px;flex:none}
+.top b{font-size:24px;font-weight:800;line-height:1.05;letter-spacing:-.01em}
+.tag{font-size:13px;font-weight:600;background:rgba(255,255,255,.18);border-radius:6px;padding:2px 8px}
+#hstats{margin-left:auto;font-size:14px;font-weight:600;text-align:right}
+.banner{background:light-dark(#fff4cc,#2b2410);border-bottom:1px solid light-dark(#efd27a,#4b3f18);padding:12px 0}
+.banner p{margin:0 0 8px;font-size:15px}
+</style>
+<header class="top"><div class="wrap">
+<svg viewBox="0 0 32 32" aria-hidden="true"><rect x="1" y="1" width="30" height="30" rx="7" fill="#fff"/><path d="M8 24c5 0 5-8 10-8s4-6 7-8" fill="none" stroke="#1a4bd6" stroke-width="2.6" stroke-linecap="round" stroke-dasharray=".1 4.6"/><circle cx="8" cy="24" r="3" fill="#1a4bd6"/><path d="M24 4.5a4 4 0 0 1 4 4c0 3-4 6.5-4 6.5s-4-3.5-4-6.5a4 4 0 0 1 4-4z" fill="#ffcf00" stroke="#111" stroke-width="1.2"/></svg>
+<b>Ma Tournée</b><span class="tag">prototype</span><span id="hstats"></span>
+</div></header>
+<div id="banner" class="banner" hidden><div class="wrap" id="banner-in"></div></div>
+
+<main>
+<section id="v-prep" class="view">
+<style>
+.grp{padding:16px 0;border-bottom:1px solid var(--line)}
+.lbl{display:block;font-size:14px;font-weight:600;color:var(--mute);margin:0 0 6px}
+.lbl input,.lbl select{margin-top:6px;color:var(--ink);font-weight:400}
+input,select,textarea{display:block;width:100%;font-size:16px;padding:11px 12px;border:1.5px solid var(--line);border-radius:10px;background:var(--bg);color:var(--ink)}
+input:focus,select:focus,textarea:focus{border-color:var(--blue);outline:none}
+textarea{resize:vertical;line-height:1.45}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:flex-end}
+.row>*{flex:1 1 120px}
+.ac{position:relative}
+.sugg{position:absolute;z-index:30;left:0;right:0;top:100%;margin:4px 0 0;padding:4px;list-style:none;background:var(--bg);border:1.5px solid var(--line);border-radius:12px;box-shadow:0 12px 32px rgba(0,0,0,.2);max-height:55vh;overflow:auto}
+.sugg button{display:block;width:100%;text-align:left;border:0;background:none;padding:10px;border-radius:8px;min-height:44px;line-height:1.3}
+.sugg button:hover,.sugg button:focus-visible{background:var(--soft)}
+.sugg small{color:var(--mute)}
+.sugg .none{padding:10px;color:var(--mute);font-size:15px}
+.btn{min-height:46px;border-radius:10px;border:1.5px solid var(--line);background:var(--bg);padding:10px 14px;font-weight:600;line-height:1.2}
+.btn svg{width:18px;height:18px;vertical-align:-3px;margin-right:6px}
+.primary{background:var(--btn);border-color:var(--btn);color:#fff}
+.ghost{background:none}
+.hint{font-size:14px;color:var(--mute);margin:8px 0}
+.strip{margin:14px 0 0;padding:10px 12px;border-radius:10px;background:light-dark(#fff4cc,#2b2410);font-size:15px}
+.emptyline{color:var(--mute);margin:16px 0}
+.line{flex-wrap:nowrap;align-items:stretch}
+.line>.ac{flex:1 1 auto}
+.icon{flex:none;width:48px;padding:0;display:grid;place-items:center}
+.icon svg{width:22px;height:22px;margin:0}
+.duo>.btn{flex:1 1 0;font-size:15px;white-space:nowrap;min-height:44px;padding:8px 10px}
+.opts summary{cursor:pointer;min-height:44px;display:flex;align-items:center;gap:8px;margin-top:6px;font-size:15px;color:var(--mute);list-style:none}
+.opts summary::-webkit-details-marker{display:none}
+.opts summary::after{content:"Modifier";margin-left:auto;color:var(--blue);font-weight:600}
+.opts[open] summary::after{content:"Fermer"}
+.cta{position:sticky;bottom:calc(64px + env(safe-area-inset-bottom));padding:12px 0 8px;background:linear-gradient(to bottom,transparent,var(--bg) 35%);z-index:5}
+.big{width:100%;min-height:56px;font-size:18px;font-weight:800;border-radius:12px}
+.credit{font-size:13px;color:var(--mute);margin:20px 0 8px}
+</style>
+<div class="wrap">
+<div class="grp">
+<label class="lbl" for="in-start">Départ</label>
+<div class="row line"><div class="ac"><input id="in-start" placeholder="Adresse du dépôt" autocomplete="off" enterkeyhint="search"><ul class="sugg" hidden></ul></div><button id="btn-here" class="btn icon" type="button" aria-label="Utiliser ma position" title="Utiliser ma position"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="12" cy="12" r="4"/><path d="M12 2v3M12 19v3M2 12h3M19 12h3"/></svg></button></div>
+<details class="opts"><summary id="opts-sum">Réglages</summary>
+<div class="row" style="margin-top:4px">
+<label class="lbl" style="flex:2 1 170px">Arrivée<select id="sel-end"><option value="loop">Retour au départ</option><option value="open">Finir au dernier arrêt</option><option value="fixed">Autre adresse…</option></select></label>
+<label class="lbl">Départ à<input type="time" id="in-time"></label>
+<label class="lbl">Min. par arrêt<input type="number" id="in-svc" min="0" max="30" step="1" inputmode="numeric"></label>
+</div>
+<div class="ac" id="end-wrap" style="margin-top:8px" hidden><input id="in-end" placeholder="Adresse d’arrivée" autocomplete="off"><ul class="sugg" hidden></ul></div>
+</details>
+</div>
+
+<div class="grp">
+<label class="lbl" for="in-stop">Ajouter un arrêt</label>
+<div class="ac"><input id="in-stop" placeholder="Tape une adresse : 12 rue…" autocomplete="off" enterkeyhint="done"><ul class="sugg" hidden></ul></div>
+<div class="row duo" style="margin-top:8px"><button id="btn-paste" class="btn" type="button">Coller une liste</button><button id="btn-demo" class="btn" type="button">Tournée d’exemple</button></div>
+<div id="paste-box" hidden style="margin-top:10px">
+<textarea id="ta-paste" rows="6" placeholder="12 rue de la République 69002 Lyon&#10;8 avenue Jean Jaurès 69007 Lyon 10h-11h / code 1234B&#10;3 place Bellecour 69002 Lyon avant 12h"></textarea>
+<p class="hint">Une adresse par ligne. Ajoute si tu veux un créneau (10h-11h, avant 12h, après 14h) et une note après « / ». Astuce : l’appareil photo de ton téléphone sait copier le texte d’une étiquette.</p>
+<button id="btn-import" class="btn primary" type="button">Ajouter ces adresses</button>
+</div>
+<p id="demo-strip" class="strip" hidden>Tournée d’exemple à Paris 11e, positions approximatives. Ta première vraie adresse l’efface.</p>
+</div>
+
+<style>
+.sum{margin:16px 0 6px;padding:16px;border-radius:14px;background:var(--sign);color:#fff}
+.sum h2{margin:0 0 6px;font-size:15px;font-weight:600;opacity:.92}
+.sum .figs{display:flex;flex-wrap:wrap;gap:6px 22px;font-size:30px;font-weight:800;line-height:1.05}
+.sum .figs small{display:block;font-size:13px;font-weight:600;opacity:.85;margin-top:2px}
+.sum p{margin:10px 0 0;font-size:15px}
+.sum .src{font-size:13px;opacity:.85}
+.gain{display:inline-block;background:var(--yel);color:#111;border-radius:6px;padding:1px 8px;font-weight:800}
+.warnline{background:rgba(255,255,255,.14);border-radius:8px;padding:6px 10px}
+.stops{list-style:none;margin:4px 0 0;padding:0}
+.stop{display:flex;align-items:center;gap:10px;padding:8px 0;border-bottom:1px solid var(--line)}
+.num{flex:none;display:inline-grid;place-items:center;min-width:36px;height:26px;padding:0 6px;border-radius:5px;background:var(--yel);color:#111;font-weight:800;font-size:15px;box-shadow:inset 0 0 0 1.5px #111}
+.done .num{background:var(--okbg);color:#fff;box-shadow:none}
+.fail .num{background:var(--ko);color:#fff;box-shadow:none}
+.lost .num{background:var(--soft);color:var(--mute);box-shadow:inset 0 0 0 1.5px var(--line)}
+.stop .body{flex:1;display:block;text-align:left;border:0;background:none;padding:4px 0;min-height:44px}
+.addr{display:block;font-weight:600;line-height:1.3}
+.done .addr,.fail .addr{color:var(--mute)}
+.meta{display:flex;flex-wrap:wrap;gap:3px 8px;margin-top:2px;font-size:14px;color:var(--mute);align-items:center}
+.eta{color:var(--ink);font-weight:800}
+.chip{font-size:13px;border-radius:999px;padding:0 8px;background:var(--soft);color:var(--ink)}
+.chip.warn{background:light-dark(#fff0c2,#3a2e0e);color:var(--warn)}
+.chip.bad{background:light-dark(#ffe3d6,#3b1d10);color:var(--ko)}
+.eta.bad{color:var(--ko)}
+.note{font-style:italic}
+.mv{display:flex;flex-direction:column;gap:4px}
+.mv button{width:44px;height:32px;border:1.5px solid var(--line);border-radius:8px;background:var(--bg);font-weight:800;line-height:1}
+</style>
+<div id="summary" class="sum" hidden></div>
+<p id="empty" class="emptyline" hidden>Ta tournée est vide. Ajoute tes adresses une par une, colle une liste, ou regarde la tournée d’exemple.</p>
+<ol id="stops" class="stops"></ol>
+<div class="row" style="margin-top:12px"><button id="btn-clear" class="btn ghost" type="button">Nouvelle tournée</button></div>
+<p class="credit">Prototype. Adresses : Base Adresse Nationale (IGN). Itinéraires : OSRM, © contributeurs OpenStreetMap. Tes notes restent sur ce téléphone.</p>
+<div class="cta"><button id="btn-opt" class="btn primary big" type="button">Optimiser la tournée</button></div>
+</div>
+</section>
+
+<section id="v-map" class="view" hidden>
+<style>
+#map{height:calc(100vh - 150px);height:calc(100dvh - 150px);min-height:320px;background:var(--soft);position:relative;isolation:isolate;overflow:hidden}
+#map-msg{padding:0 16px}
+.mk{display:grid;place-items:center;width:30px;height:22px;border-radius:5px;background:#ffcf00;color:#111;font:800 13px/1 Overpass,system-ui,sans-serif;box-shadow:inset 0 0 0 1.5px #111,0 1px 4px rgba(0,0,0,.35)}
+.mk.done{background:#0b7a50;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.mk.fail{background:#c2410c;color:#fff;box-shadow:0 1px 4px rgba(0,0,0,.35)}
+.mk.dep{width:30px;height:30px;border-radius:50%;background:#1a4bd6;color:#fff;box-shadow:0 0 0 3px #fff,0 1px 4px rgba(0,0,0,.4)}
+</style>
+<p id="map-msg" class="emptyline" hidden></p>
+<div id="map" aria-label="Carte de la tournée"></div>
+</section>
+
+<section id="v-go" class="view" hidden>
+<style>
+#go{padding-top:16px}
+.prog{height:8px;border-radius:99px;background:var(--soft);overflow:hidden}
+.prog i{display:block;height:100%;background:var(--ok)}
+.count{margin:8px 0 12px;color:var(--mute);font-size:15px}
+.sign{background:var(--sign);color:#fff;border-radius:16px;padding:16px 18px 18px;border:3px solid #fff;box-shadow:0 0 0 2px var(--sign),0 10px 26px rgba(16,32,90,.22)}
+.cart{display:inline-grid;place-items:center;min-width:52px;height:34px;padding:0 10px;background:var(--yel);color:#111;font-weight:800;font-size:20px;border-radius:6px;box-shadow:inset 0 0 0 2px #111}
+.sign h2{font-size:clamp(26px,7.5vw,36px);line-height:1.06;margin:12px 0 2px;font-weight:800;overflow-wrap:anywhere}
+.sign .city{margin:0;font-size:18px;opacity:.92}
+.sign .cnote{margin:12px 0 0;background:rgba(255,255,255,.15);border-radius:10px;padding:8px 12px}
+.sign .when{margin:10px 0 0;font-size:15px}
+.navs{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px;margin-top:14px}
+.nav{display:grid;place-items:center;min-height:48px;border-radius:10px;background:#fff;color:#10151c;font-weight:800;text-decoration:none;font-size:15px;text-align:center;padding:4px 6px;line-height:1.15}
+.acts{display:grid;grid-template-columns:minmax(0,2fr) minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:14px}
+.acts button{min-height:60px;border-radius:12px;font-weight:800;font-size:17px;border:2px solid var(--line);background:var(--bg)}
+.acts .ok{background:var(--okbg);border-color:var(--okbg);color:#fff}
+.acts .ko{border-color:var(--ko);color:var(--ko)}
+.links{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px}
+.link{background:none;border:0;color:var(--blue);font-weight:600;padding:10px 0;min-height:44px;text-decoration:underline;text-underline-offset:3px}
+.h3{font-size:16px;margin:18px 0 4px}
+.next{list-style:none;padding:0;margin:0}
+.next li{display:flex;gap:10px;align-items:center;padding:8px 0;border-bottom:1px solid var(--line)}
+.next .t{margin-left:auto;font-weight:800;font-size:14px;flex:none}
+</style>
+<div class="wrap" id="go"></div>
+</section>
+
+<section id="v-memo" class="view" hidden>
+<style>
+.h2{font-size:28px;line-height:1.1;margin:20px 0 6px;font-weight:800}
+.sub{color:var(--mute);margin:0 0 14px}
+.memo{list-style:none;padding:0;margin:10px 0 0}
+.memo li{display:flex;gap:12px;align-items:flex-start;padding:12px 0;border-bottom:1px solid var(--line)}
+.memo li>div{flex:1}
+.memo p{margin:2px 0 0;color:var(--mute)}
+</style>
+<div class="wrap">
+<h2 class="h2">Carnet d’adresses</h2>
+<p class="sub">Les notes que tu mets sur un arrêt (code, étage, où te garer, chien…) sont gardées sur ce téléphone et reviennent toutes seules quand l’adresse repasse dans une tournée.</p>
+<input id="memo-q" type="search" placeholder="Chercher une adresse ou une note" autocomplete="off">
+<ul id="memo-list" class="memo"></ul>
+</div>
+</section>
+</main>
+
+<style>
+.tabs{position:fixed;left:0;right:0;bottom:0;z-index:40;background:var(--bg);border-top:1px solid var(--line);display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:4px;padding:6px 6px calc(6px + env(safe-area-inset-bottom))}
+.tabs button{border:0;background:none;display:grid;justify-items:center;align-content:center;gap:2px;min-height:52px;font-size:13px;font-weight:600;color:var(--mute);border-radius:10px}
+.tabs svg{width:24px;height:24px}
+.tabs .on{color:var(--blue);background:var(--soft)}
+</style>
+<nav class="tabs" aria-label="Sections">
+<button data-v="prep" class="on" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M9 6h11M9 12h11M9 18h11M4 6h1M4 12h1M4 18h1"/></svg>Préparer</button>
+<button data-v="map" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M9 4 3 6.5V20l6-2.5 6 2.5 6-2.5V4l-6 2.5zM9 4v13.5M15 6.5V20"/></svg>Carte</button>
+<button data-v="go" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M3 7.5 12 3l9 4.5v9L12 21l-9-4.5zM3 7.5 12 12l9-4.5M12 12v9"/></svg>Livrer</button>
+<button data-v="memo" type="button"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linejoin="round" aria-hidden="true"><path d="M6 3h11a2 2 0 0 1 2 2v16H8a2 2 0 0 1-2-2zM6 17a2 2 0 0 1 2-2h11"/></svg>Carnet</button>
+</nav>
+
+<style>
+.sheet{position:fixed;inset:0;z-index:50;background:rgba(10,14,20,.5);display:flex;align-items:flex-end;justify-content:center}
+.sheet-in{background:var(--bg);width:100%;max-width:720px;border-radius:18px 18px 0 0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));max-height:92vh;overflow:auto}
+.sheet h2{margin:0 0 4px;font-size:20px}
+.sh-addr{margin:0;font-weight:600}
+.sh-state{margin:4px 0 12px;font-size:14px;color:var(--warn)}
+.check{display:flex;gap:10px;align-items:center;margin:10px 0;min-height:44px}
+.check input{width:22px;height:22px;flex:none}
+.sh-btns{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:8px;margin-top:12px}
+.sh-btns .primary{grid-column:1/-1}
+.danger{color:var(--ko);border-color:var(--ko)}
+.ov{position:fixed;inset:0;z-index:60;background:rgba(10,14,20,.55);display:grid;place-items:center;padding:24px}
+.ov>div{background:var(--bg);border-radius:16px;padding:22px 24px;max-width:320px;text-align:center;font-weight:600}
+.spin{width:34px;height:34px;border-radius:50%;border:4px solid var(--soft);border-top-color:var(--blue);margin:0 auto 12px;animation:sp .8s linear infinite}
+@keyframes sp{to{transform:rotate(360deg)}}
+.toast{position:fixed;left:50%;transform:translateX(-50%);bottom:calc(86px + env(safe-area-inset-bottom));z-index:70;background:var(--ink);color:var(--bg);padding:10px 16px;border-radius:12px;font-size:15px;width:max-content;max-width:min(92vw,520px);box-shadow:0 8px 24px rgba(0,0,0,.25)}
+</style>
+<div id="sheet" class="sheet" hidden>
+<div class="sheet-in" role="dialog" aria-modal="true" aria-labelledby="sh-title">
+<h2 id="sh-title">Arrêt</h2>
+<p id="sh-addr" class="sh-addr"></p>
+<p id="sh-state" class="sh-state"></p>
+<label class="lbl" for="sh-fix">Corriger l’adresse</label>
+<div class="ac"><input id="sh-fix" placeholder="Chercher la bonne adresse" autocomplete="off"><ul class="sugg" hidden></ul></div>
+<div class="row" style="margin-top:12px"><label class="lbl">Créneau de<input type="time" id="sh-a"></label><label class="lbl">à<input type="time" id="sh-b"></label><label class="lbl">Colis<input type="number" id="sh-qty" min="1" max="99" inputmode="numeric"></label></div>
+<label class="lbl" for="sh-note" style="margin-top:12px">Note</label>
+<textarea id="sh-note" rows="2" placeholder="Code, étage, accès, où se garer…"></textarea>
+<label class="check"><input type="checkbox" id="sh-keep" checked>Retenir cette note pour cette adresse</label>
+<div class="sh-btns"><button id="sh-save" class="btn primary" type="button">Enregistrer</button><button id="sh-del" class="btn danger" type="button">Supprimer l’arrêt</button><button id="sh-close" class="btn" type="button">Fermer</button></div>
+</div>
+</div>
+<div id="ov" class="ov" hidden><div><div class="spin"></div><p id="ov-msg">Calcul…</p></div></div>
+<div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+<noscript><p class="wrap">Cette appli a besoin de JavaScript.</p></noscript>
+
+<script id="core">
+/* Cœur de calcul : fonctions pures, sans interface (testables à part). */
+var Core = (function () {
+  'use strict';
+  const now = () => (typeof performance !== 'undefined' ? performance.now() : Date.now());
+
+  function hav(a, b) {
+    const R = 6371000, r = Math.PI / 180;
+    const dLat = (b.lat - a.lat) * r, dLng = (b.lng - a.lng) * r;
+    const s = Math.sin(dLat / 2) ** 2 + Math.cos(a.lat * r) * Math.cos(b.lat * r) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.min(1, Math.sqrt(s)));
+  }
+
+  // Sans service d'itinéraire : route ≈ 1,35 × vol d'oiseau, 30 km/h, + 25 s par trajet
+  function estimate(pts) {
+    const n = pts.length, dur = [], dist = [];
+    for (let i = 0; i < n; i++) {
+      const rd = [], rs = [];
+      for (let j = 0; j < n; j++) {
+        const d = i === j ? 0 : hav(pts[i], pts[j]) * 1.35;
+        rs.push(d); rd.push(i === j ? 0 : d / 8.3 + 25);
+      }
+      dur.push(rd); dist.push(rs);
+    }
+    return { dur, dist };
+  }
+
+  function rng(seed) {
+    let a = seed >>> 0;
+    return () => { a = (a + 0x6D2B79F5) >>> 0; let t = a; t = Math.imul(t ^ (t >>> 15), t | 1); t ^= t + Math.imul(t ^ (t >>> 7), t | 61); return ((t ^ (t >>> 14)) >>> 0) / 4294967296; };
+  }
+
+  // Matrice étendue avec un nœud virtuel Z (index m) qui représente la fin de tournée
+  function extend(C, end) {
+    const m = C.length, M = [];
+    for (let i = 0; i < m; i++) {
+      const row = new Float64Array(m + 1);
+      for (let j = 0; j < m; j++) row[j] = C[i][j];
+      row[m] = end === 'loop' ? C[i][0] : end === 'open' ? 0 : C[i][end];
+      M.push(row);
+    }
+    M.push(new Float64Array(m + 1));
+    return M;
+  }
+  const routeCost = (M, r) => { let s = 0; for (let k = 0; k < r.length - 1; k++) s += M[r[k]][r[k + 1]]; return s; };
+
+  function nearest(M, stops) {
+    const left = new Set(stops), out = []; let cur = 0;
+    while (left.size) {
+      let best = -1, bd = Infinity;
+      for (const s of left) if (M[cur][s] < bd) { bd = M[cur][s]; best = s; }
+      out.push(best); left.delete(best); cur = best;
+    }
+    return out;
+  }
+
+  // mv = [0, i, j] : inverser r[i..j] ; mv = [1, i, len, q, rev] : déplacer r[i..i+len-1] après r[q]
+  function apply(r, mv) {
+    if (mv[0] === 0) { let i = mv[1], j = mv[2]; while (i < j) { const t = r[i]; r[i] = r[j]; r[j] = t; i++; j--; } return r; }
+    const i = mv[1], len = mv[2], q = mv[3], seg = r.slice(i, i + len);
+    if (mv[4]) seg.reverse();
+    r.splice(i, len);
+    r.splice(q < i ? q + 1 : q - len + 1, 0, ...seg);
+    return r;
+  }
+
+  // Recherche locale sur le temps de trajet (sens uniques compris) : 2-opt + déplacement de 1 à 3 arrêts
+  function localSearch(M, r) {
+    const L = r.length, F = new Float64Array(L), B = new Float64Array(L);
+    for (let guard = 0; guard < 20000; guard++) {
+      for (let k = 0; k < L - 1; k++) { F[k + 1] = F[k] + M[r[k]][r[k + 1]]; B[k + 1] = B[k] + M[r[k + 1]][r[k]]; }
+      let best = -1e-7, mv = null;
+      for (let i = 1; i < L - 2; i++) {
+        const a = r[i - 1], ri = r[i], Mai = M[a][ri];
+        for (let j = i + 1; j < L - 1; j++) {
+          const rj = r[j], b = r[j + 1];
+          const d = M[a][rj] + B[j] - B[i] + M[ri][b] - Mai - F[j] + F[i] - M[rj][b];
+          if (d < best) { best = d; mv = [0, i, j]; }
+        }
+      }
+      for (let len = 1; len <= 3; len++) {
+        for (let i = 1; i + len - 1 <= L - 2; i++) {
+          const e = i + len - 1, p = r[i - 1], nx = r[e + 1], s0 = r[i], s1 = r[e];
+          const gain = M[p][s0] + M[s1][nx] - M[p][nx], fwd = F[e] - F[i], bwd = B[e] - B[i];
+          for (let q = 0; q < L - 1; q++) {
+            if (q >= i - 1 && q <= e) continue;
+            const u = r[q], v = r[q + 1], base = -M[u][v] - gain;
+            let d = base + M[u][s0] + M[s1][v];
+            if (d < best) { best = d; mv = [1, i, len, q, false]; }
+            if (len > 1) { d = base + M[u][s1] + bwd - fwd + M[s0][v]; if (d < best) { best = d; mv = [1, i, len, q, true]; } }
+          }
+        }
+      }
+      if (!mv) break;
+      apply(r, mv);
+    }
+    return r;
+  }
+
+  // Petites tournées (≤ 12 arrêts) : solution exacte par programmation dynamique
+  function exact(M, stops, Z) {
+    const n = stops.length, N = 1 << n, dp = new Float64Array(N * n).fill(Infinity), par = new Int8Array(N * n).fill(-1);
+    for (let j = 0; j < n; j++) dp[(1 << j) * n + j] = M[0][stops[j]];
+    for (let mask = 1; mask < N; mask++) for (let j = 0; j < n; j++) {
+      if (!(mask & (1 << j))) continue;
+      const cur = dp[mask * n + j]; if (cur === Infinity) continue;
+      for (let k = 0; k < n; k++) {
+        if (mask & (1 << k)) continue;
+        const nm = mask | (1 << k), v = cur + M[stops[j]][stops[k]];
+        if (v < dp[nm * n + k]) { dp[nm * n + k] = v; par[nm * n + k] = j; }
+      }
+    }
+    let best = Infinity, j = -1, mask = N - 1;
+    for (let k = 0; k < n; k++) { const v = dp[mask * n + k] + M[stops[k]][Z]; if (v < best) { best = v; j = k; } }
+    const out = [];
+    while (j >= 0) { out.push(stops[j]); const pj = par[mask * n + j]; mask ^= 1 << j; j = pj; }
+    return [0, ...out.reverse(), Z];
+  }
+
+  function kick(r, rnd) {
+    const L = r.length, n = L - 2;
+    for (let t = 0; t < 12; t++) {
+      const p = [1 + Math.floor(rnd() * n), 1 + Math.floor(rnd() * n), 1 + Math.floor(rnd() * n)].sort((x, y) => x - y);
+      if (p[0] < p[1] && p[1] < p[2]) return r.slice(0, p[0]).concat(r.slice(p[1], p[2]), r.slice(p[0], p[1]), r.slice(p[2]));
+    }
+    return r.slice();
+  }
+
+  // Créneaux : pénalité souple (1 min de retard compte 10 min, 1 min d'avance compte 4 min)
+  function twParams(m, o) {
+    const a = new Float64Array(m + 1).fill(-Infinity), b = new Float64Array(m + 1).fill(Infinity), svc = new Float64Array(m + 1);
+    for (let i = 0; i < m; i++) {
+      const w = o.tw && o.tw[i];
+      if (w) { if (w.a != null) a[i] = w.a; if (w.b != null) b[i] = w.b; }
+      svc[i] = (o.svc && o.svc[i]) || 0;
+    }
+    return { a, b, svc, t0: o.t0 || 0, wl: o.wl || 10, we: o.we || 4 };
+  }
+  function twState(M, r, P) {
+    const L = r.length, T = new Float64Array(L), TR = new Float64Array(L), PN = new Float64Array(L);
+    T[0] = P.t0;
+    for (let k = 1; k < L - 1; k++) {
+      const x = r[k], d = M[r[k - 1]][x], t = T[k - 1] + d;
+      TR[k] = TR[k - 1] + d;
+      PN[k] = PN[k - 1] + (t > P.b[x] ? P.wl * (t - P.b[x]) : t < P.a[x] ? P.we * (P.a[x] - t) : 0);
+      T[k] = t + P.svc[x];
+    }
+    return { T, TR, PN, cost: TR[L - 2] + M[r[L - 2]][r[L - 1]] + PN[L - 2] };
+  }
+  function evalFrom(M, c, from, st, P) {
+    const L = c.length; let t = st.T[from - 1], tr = st.TR[from - 1], pn = st.PN[from - 1];
+    for (let k = from; k < L - 1; k++) {
+      const x = c[k], d = M[c[k - 1]][x]; t += d; tr += d;
+      if (t > P.b[x]) pn += P.wl * (t - P.b[x]); else if (t < P.a[x]) pn += P.we * (P.a[x] - t);
+      t += P.svc[x];
+    }
+    return tr + M[c[L - 2]][c[L - 1]] + pn;
+  }
+  function lsTW(M, r, P, deadline) {
+    const L = r.length; let st = twState(M, r, P), improved = true;
+    while (improved && now() < deadline) {
+      improved = false;
+      for (let len = 1; len <= 3; len++) for (let i = 1; i + len - 1 <= L - 2; i++) {
+        for (let q = 0; q < L - 1; q++) {
+          if (q >= i - 1 && q <= i + len - 1) continue;
+          const c = apply(r.slice(), [1, i, len, q, false]);
+          if (evalFrom(M, c, Math.min(i, q + 1), st, P) < st.cost - 1e-6) { r = c; st = twState(M, r, P); improved = true; }
+        }
+        if (now() > deadline) return r;
+      }
+      for (let i = 1; i < L - 2; i++) {
+        for (let j = i + 1; j < L - 1; j++) {
+          const c = apply(r.slice(), [0, i, j]);
+          if (evalFrom(M, c, i, st, P) < st.cost - 1e-6) { r = c; st = twState(M, r, P); improved = true; }
+        }
+        if (now() > deadline) return r;
+      }
+    }
+    return r;
+  }
+  function greedyTW(M, stops, P) {
+    const left = new Set(stops), out = []; let cur = 0, t = P.t0;
+    while (left.size) {
+      let best = -1, bv = Infinity;
+      for (const s of left) {
+        const d = M[cur][s], at = t + d;
+        let v = d + (at > P.b[s] ? P.wl * (at - P.b[s]) : at < P.a[s] ? P.we * (P.a[s] - at) : 0);
+        if (P.b[s] < Infinity) v -= Math.max(0, 2700 - (P.b[s] - at)) * 0.5;
+        if (v < bv) { bv = v; best = s; }
+      }
+      out.push(best); left.delete(best); t += M[cur][best] + P.svc[best]; cur = best;
+    }
+    return out;
+  }
+
+  // C : matrice des temps (s) entre points, 0 = départ. end : 'loop' | 'open' | index du point d'arrivée.
+  // o : { budgetMs, seed, tw: [{a,b} en secondes | null], svc: [s], t0: s }
+  function solve(C, end, o = {}) {
+    const m = C.length, stops = [];
+    for (let i = 1; i < m; i++) if (i !== end) stops.push(i);
+    const n = stops.length;
+    if (!n) return { order: [], travel: 0 };
+    const M = extend(C, end), Z = m, rnd = rng(o.seed || 1);
+    let best, bestC;
+    if (n <= 12) { best = exact(M, stops, Z); bestC = routeCost(M, best); }
+    else {
+      best = localSearch(M, [0, ...nearest(M, stops), Z]); bestC = routeCost(M, best);
+      const t0 = now(), budget = Math.min(o.budgetMs ?? 1000, 60 + n * 10);
+      let cur = best.slice(), curC = bestC;
+      while (now() - t0 < budget) {
+        const cand = localSearch(M, kick(cur, rnd));
+        const c = routeCost(M, cand);
+        if (c < curC - 1e-9 || rnd() < 0.03) { cur = cand; curC = c; }
+        if (c < bestC - 1e-9) { best = cand.slice(); bestC = c; }
+      }
+    }
+    if (o.tw && o.tw.some(Boolean)) {
+      const P = twParams(m, o), tb = Math.min(o.twBudgetMs ?? 1500, 150 + n * 12);
+      const a = lsTW(M, best.slice(), P, now() + tb * 0.6);
+      const b = lsTW(M, [0, ...greedyTW(M, stops, P), Z], P, now() + tb * 0.4);
+      best = twState(M, a, P).cost <= twState(M, b, P).cost ? a : b;
+    }
+    return { order: best.slice(1, -1), travel: routeCost(M, best) };
+  }
+
+  // Lecture d'une ligne collée : « 12 rue X 75011 Paris 10h-11h / code 1234 »
+  const hm = v => Math.floor(v / 60) + 'h' + (v % 60 ? String(v % 60).padStart(2, '0') : '');
+  const winText = w => !w ? '' : w.a != null && w.b != null ? hm(w.a) + '–' + hm(w.b) : w.b != null ? 'avant ' + hm(w.b) : 'après ' + hm(w.a);
+  const H = '(\\d{1,2})\\s*(?:h|:)\\s*(\\d{2})?', END = '(?=$|[\\s,.;/|])';
+  const RX_RANGE = new RegExp('(?:^|\\s)(?:de\\s+|entre\\s+)?(\\d{1,2})(?:\\s*(?:h|:)\\s*(\\d{2})?)?\\s*(?:-|–|—|à|a|et)\\s*' + H + END, 'i');
+  const RX_BEFORE = new RegExp('(?:^|\\s)avant\\s*' + H + END, 'i');
+  const RX_AFTER = new RegExp('(?:^|\\s)(?:après|apres|à partir de|a partir de|dès)\\s*' + H + END, 'i');
+  const tm = (h, m) => { h = +h; m = m ? +m : 0; return h <= 23 && m <= 59 ? h * 60 + m : null; };
+  const cut = (s, m) => (s.slice(0, m.index) + ' ' + s.slice(m.index + m[0].length)).replace(/\s+/g, ' ').trim();
+  function parseLine(line) {
+    let s = String(line || '').replace(/\s+/g, ' ').trim(), win = null, m;
+    if (!s) return null;
+    if ((m = s.match(RX_RANGE))) { const a = tm(m[1], m[2]), b = tm(m[3], m[4]); if (a != null && b != null && b > a) { win = { a, b }; s = cut(s, m); } }
+    if (!win && (m = s.match(RX_BEFORE))) { const b = tm(m[1], m[2]); if (b != null) { win = { a: null, b }; s = cut(s, m); } }
+    if (!win && (m = s.match(RX_AFTER))) { const a = tm(m[1], m[2]); if (a != null) { win = { a, b: null }; s = cut(s, m); } }
+    let note = '';
+    const k = s.search(/\s\/\s|\||;/);
+    if (k >= 0) { note = s.slice(k).replace(/^\s*[\/|;]\s*/, '').trim(); s = s.slice(0, k).trim(); }
+    s = s.replace(/[\s,;-]+$/, '').trim();
+    return s.length >= 3 ? { addr: s, note, win } : null;
+  }
+
+  return { hav, estimate, solve, parseLine, winText, hm, _: { extend, routeCost, localSearch, nearest, exact, twParams, twState } };
+})();
+</script>
+
+<script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="" defer></script>
+
+<script>
+{
+'use strict';
+const $ = (s, el = document) => el.querySelector(s);
+const $$ = (s, el = document) => [...el.querySelectorAll(s)];
+const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const KEY = 'mt-state-v1', MEMO = 'mt-memo-v1', MAT = 'mt-matrix-v1';
+const GEO = 'https://data.geopf.fr/geocodage';
+const OSRM = ['https://router.project-osrm.org', 'https://routing.openstreetmap.de/routed-car'];
+const inFrame = (() => { try { return window.self !== window.top; } catch (e) { return true; } })();
+const store = {
+  get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+};
+const def = () => ({ v: 1, start: null, endMode: 'loop', end: null, time: '08:30', svc: 2, stops: [], order: [], opt: null, hist: [], demo: false });
+const saved = store.get(KEY);
+let S = Object.assign(def(), saved && typeof saved === 'object' ? saved : {});
+let memo = store.get(MEMO) || {};
+let mat = null, matIdx = null, net = null, view = 'prep', map = null, layer = null, routeGeo = null, routeBusy = '', fitSig = '', editId = null, fixPick = null, toastT = 0;
+
+// Tournée d'exemple : rues réelles de Paris 11e, numéros et positions approximatifs
+const DEMO = {
+  start: { label: 'Dépôt (exemple), Porte de Montreuil 75020 Paris', lat: 48.85355, lng: 2.41060 },
+  // Rangée rue par rue, comme une liste saisie à la main
+  stops: [
+    ['12 Rue Oberkampf 75011 Paris', 48.86440, 2.36980],
+    ['96 Rue Oberkampf 75011 Paris', 48.86630, 2.37900],
+    ['140 Rue Oberkampf 75011 Paris', 48.86820, 2.38350],
+    ['30 Rue de la Roquette 75011 Paris', 48.85450, 2.37260, 'Code 2580A'],
+    ['120 Rue de la Roquette 75011 Paris', 48.85820, 2.38150],
+    ['160 Rue de la Roquette 75011 Paris', 48.85970, 2.38600],
+    ['25 Rue de Charonne 75011 Paris', 48.85300, 2.37600],
+    ['98 Rue de Charonne 75011 Paris', 48.85470, 2.38480],
+    ['150 Rue de Charonne 75011 Paris', 48.85600, 2.39120],
+    ['45 Boulevard Voltaire 75011 Paris', 48.86280, 2.37080],
+    ['120 Boulevard Voltaire 75011 Paris', 48.85860, 2.37860],
+    ['210 Boulevard Voltaire 75011 Paris', 48.85300, 2.38880],
+    ['8 Avenue Parmentier 75011 Paris', 48.85800, 2.37950],
+    ['70 Avenue Parmentier 75011 Paris', 48.86280, 2.37450],
+    ['120 Avenue Parmentier 75011 Paris', 48.86720, 2.37060],
+    ['40 Rue Saint-Maur 75011 Paris', 48.86120, 2.38120],
+    ['110 Rue Saint-Maur 75011 Paris', 48.86550, 2.37900],
+    ['15 Rue de Montreuil 75011 Paris', 48.85100, 2.38600],
+    ['80 Rue de Montreuil 75011 Paris', 48.85080, 2.39250, 'Colis lourd'],
+    ['75 Rue Jean-Pierre Timbaud 75011 Paris', 48.86700, 2.37450, 'Sonner chez le gardien'],
+    ['18 Rue de la Folie-Méricourt 75011 Paris', 48.86300, 2.36800, '', { a: 600, b: 660 }],
+    ['22 Rue Léon Frot 75011 Paris', 48.85400, 2.38620],
+    ['9 Rue Popincourt 75011 Paris', 48.85900, 2.37650],
+    ['60 Boulevard de Charonne 75011 Paris', 48.85300, 2.39580, 'Entreprise, fermée de 12h à 14h', { a: null, b: 720 }]
+  ]
+};
+
+// ---------- outils ----------
+const save = () => store.set(KEY, S);
+const uid = () => Math.random().toString(36).slice(2, 10);
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+const frame = () => new Promise(r => { let d = false; const f = () => { if (!d) { d = true; r(); } }; try { requestAnimationFrame(() => setTimeout(f, 16)); } catch (e) {} setTimeout(f, 120); });
+const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const byId = id => S.stops.find(s => s.id === id);
+const located = s => !!s && s.lat != null && s.lng != null;
+const mkey = s => s.banId || norm(s.label);
+const pkey = p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5);
+const svcOf = s => (Number(S.svc) || 0) * 60 + 30 * ((s.qty || 1) - 1);
+const toMin = t => { const [h, m] = String(t || '08:30').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
+const clock = v => { const x = Math.round(v), h = Math.floor(x / 60) % 24, mm = ((x % 60) + 60) % 60; return String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); };
+const dur = sec => { const m = Math.max(0, Math.round(sec / 60)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
+const km = m => { const k = Math.max(0, m) / 1000; return (k >= 10 ? String(Math.round(k)) : k.toFixed(1).replace('.', ',')) + ' km'; };
+const plural = (n, one, many) => n + ' ' + (n > 1 ? (many || one + 's') : one);
+const shortLabel = l => { const m = String(l || '').match(/^(.*?)\s+\d{5}\b/); return m ? m[1] : String(l || ''); };
+const splitLabel = l => { const m = String(l || '').match(/^(.*?)\s+(\d{5}\b.*)$/); return m ? [m[1], m[2]] : [String(l || ''), '']; };
+const minutesOfDay = ts => { const d = new Date(ts); return d.getHours() * 60 + d.getMinutes(); };
+const endPoint = () => S.endMode === 'loop' ? S.start : S.endMode === 'fixed' ? S.end : null;
+const overlay = msg => { $('#ov').hidden = false; $('#ov-msg').textContent = msg; };
+const hideOverlay = () => { $('#ov').hidden = true; };
+function toast(msg) { const t = $('#toast'); t.textContent = msg; t.hidden = false; clearTimeout(toastT); toastT = setTimeout(() => { t.hidden = true; }, 3400); }
+
+function setMat(m) { mat = m && Array.isArray(m.keys) && Array.isArray(m.dur) ? m : null; matIdx = mat ? new Map(mat.keys.map((k, i) => [k, i])) : null; }
+setMat(store.get(MAT));
+function cacheMatrix(pts, M) {
+  setMat({ keys: pts.map(pkey), dur: M.dur.map(r => r.map(v => Math.round(v))), dist: M.dist.map(r => r.map(v => Math.round(v))), src: M.src });
+  store.set(MAT, mat);
+}
+function leg(p, q) {
+  if (matIdx) { const i = matIdx.get(pkey(p)), j = matIdx.get(pkey(q)); if (i != null && j != null && mat.dur[i] && mat.dur[i][j] != null) return [mat.dur[i][j], mat.dist[i][j]]; }
+  const d = Core.hav(p, q) * 1.35; return [p === q ? 0 : d / 8.3 + 25, d];
+}
+function seqStats(origin, list, endP) {
+  let t = 0, d = 0, prev = origin;
+  for (const s of list) { const [a, b] = leg(prev, s); t += a; d += b; prev = s; }
+  if (endP && list.length) { const [a, b] = leg(prev, endP); t += a; d += b; }
+  return { travel: t, dist: d };
+}
+// Horaires prévus depuis le départ
+function schedule() {
+  if (!S.start) return null;
+  const list = S.order.map(byId).filter(located), t0 = toMin(S.time) * 60, eta = {}, miss = [];
+  let t = t0, prev = S.start, travel = 0, dist = 0;
+  for (const s of list) {
+    const [a, b] = leg(prev, s); t += a; travel += a; dist += b;
+    eta[s.id] = t / 60;
+    if (s.status === 'todo' && s.win && ((s.win.b != null && t / 60 > s.win.b) || (s.win.a != null && t / 60 < s.win.a))) miss.push(s);
+    t += svcOf(s); prev = s;
+  }
+  const e = endPoint();
+  if (e && list.length) { const [a, b] = leg(prev, e); t += a; travel += a; dist += b; }
+  return { eta, miss, travel, dist, total: t - t0, end: t / 60 };
+}
+// Horaires recalculés depuis la dernière livraison faite
+function liveEta() {
+  const list = S.order.map(byId).filter(located), doneL = list.filter(s => s.status !== 'todo' && s.doneAt);
+  if (!doneL.length) { const sc = schedule(); return sc ? sc.eta : {}; }
+  const last = doneL.reduce((x, y) => (y.doneAt > x.doneAt ? y : x)), eta = {};
+  let t = minutesOfDay(last.doneAt) * 60, prev = last;
+  for (const s of list) { if (s.status !== 'todo') continue; const [a] = leg(prev, s); t += a; eta[s.id] = t / 60; t += svcOf(s); prev = s; }
+  return eta;
+}
+
+// ---------- réseau ----------
+async function getJSON(url, ms = 9000) {
+  const ctl = typeof AbortController !== 'undefined' ? new AbortController() : null;
+  const timer = setTimeout(() => { if (ctl) ctl.abort(); }, ms);
+  try {
+    const r = await fetch(url, ctl ? { signal: ctl.signal } : {});
+    let j = null; try { j = await r.json(); } catch (e) {}
+    if (!r.ok) { const err = new Error('HTTP ' + r.status); err.status = r.status; err.code = j && j.code; throw err; }
+    return j;
+  } finally { clearTimeout(timer); }
+}
+async function getRetry(url, ms) {
+  for (let k = 0; ; k++) {
+    try { return await getJSON(url, ms); }
+    catch (e) { if (k < 2 && (e.status === 429 || e.status >= 500 || e.name === 'AbortError')) { await sleep(1500 * (k + 1)); continue; } throw e; }
+  }
+}
+function setNet(ok) { if (net !== ok) { net = ok; renderBanner(); } }
+async function geocode(q, { limit = 6, auto = true } = {}) {
+  let u = `${GEO}/search?q=${encodeURIComponent(String(q).slice(0, 180))}&limit=${limit}`;
+  if (!auto) u += '&autocomplete=0';
+  if (S.start && !S.demo) u += `&lat=${S.start.lat.toFixed(5)}&lon=${S.start.lng.toFixed(5)}`;
+  let j;
+  try { j = await getJSON(u); } catch (e) { if (!e.status) setNet(false); throw e; }
+  setNet(true);
+  return ((j && j.features) || []).filter(f => f && f.geometry && f.properties).map(f => ({
+    label: f.properties.label, lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0],
+    banId: f.properties.id || null, score: f.properties.score ?? 1, type: f.properties.type || ''
+  }));
+}
+async function reverse(p) {
+  try { const j = await getJSON(`${GEO}/reverse?lon=${p.lng.toFixed(6)}&lat=${p.lat.toFixed(6)}&limit=1`); const f = j && j.features && j.features[0]; return f ? f.properties.label : null; }
+  catch (e) { return null; }
+}
+// Temps de trajet réels entre tous les points (OSRM), par blocs si la tournée est grande
+async function tableFrom(base, pts, onP) {
+  const n = pts.length;
+  const D = Array.from({ length: n }, () => new Array(n).fill(null)), X = Array.from({ length: n }, () => new Array(n).fill(null));
+  let B = n <= 100 ? n : 50;
+  for (;;) {
+    try {
+      const blocks = [];
+      for (let i = 0; i < n; i += B) blocks.push([i, Math.min(n, i + B)]);
+      const total = blocks.length ** 2; let done = 0;
+      for (const [s0, s1] of blocks) for (const [d0, d1] of blocks) {
+        const idx = []; for (let k = s0; k < s1; k++) idx.push(k);
+        const ns = idx.length, same = s0 === d0;
+        if (!same) for (let k = d0; k < d1; k++) idx.push(k);
+        const coords = idx.map(k => pts[k].lng.toFixed(6) + ',' + pts[k].lat.toFixed(6)).join(';');
+        const src = Array.from({ length: ns }, (_, k) => k).join(';');
+        const dst = same ? src : Array.from({ length: d1 - d0 }, (_, k) => k + ns).join(';');
+        const j = await getRetry(`${base}/table/v1/driving/${coords}?annotations=duration,distance&sources=${src}&destinations=${dst}`, 20000);
+        if (!j || j.code !== 'Ok') { const err = new Error(j ? j.code : 'vide'); err.code = j && j.code; throw err; }
+        for (let a = 0; a < ns; a++) for (let b = 0; b < d1 - d0; b++) {
+          D[s0 + a][d0 + b] = j.durations && j.durations[a] ? j.durations[a][b] : null;
+          X[s0 + a][d0 + b] = j.distances && j.distances[a] ? j.distances[a][b] : null;
+        }
+        if (onP) onP(++done / total);
+        if (done < total) await sleep(1100); // serveur public : une requête par seconde
+      }
+      break;
+    } catch (e) {
+      if (e.code === 'TooBig' && B > 12) { B = Math.ceil(B / 2); continue; }
+      throw e;
+    }
+  }
+  const est = Core.estimate(pts);
+  for (let i = 0; i < n; i++) for (let j = 0; j < n; j++) {
+    if (D[i][j] == null) D[i][j] = est.dur[i][j] * 1.5;
+    if (X[i][j] == null) X[i][j] = est.dist[i][j];
+  }
+  return { dur: D, dist: X };
+}
+async function roadMatrix(pts, onP) {
+  let last;
+  for (const base of OSRM) {
+    try { const r = await tableFrom(base, pts, onP); r.src = 'osrm'; setNet(true); return r; }
+    catch (e) { last = e; if (!e.status && !e.code) setNet(false); }
+  }
+  throw last;
+}
+async function fetchRoute(pts, sig) {
+  if (routeBusy === sig) return;
+  routeBusy = sig;
+  const coords = pts.map(p => p[1].toFixed(6) + ',' + p[0].toFixed(6)).join(';');
+  for (const base of OSRM) {
+    try {
+      const j = await getJSON(`${base}/route/v1/driving/${coords}?overview=full&geometries=geojson`, 20000);
+      if (j && j.code === 'Ok' && j.routes && j.routes[0]) {
+        routeGeo = { sig, coords: j.routes[0].geometry.coordinates.map(c => [c[1], c[0]]) };
+        if (view === 'map') renderMap();
+        return;
+      }
+    } catch (e) {}
+  }
+}
+
+// ---------- actions ----------
+function addStop(x, extra = {}) {
+  const dup = x.banId && S.stops.find(s => s.banId === x.banId && s.status === 'todo');
+  if (dup) { dup.qty = (dup.qty || 1) + 1; if (extra.note && !dup.note) dup.note = extra.note; return { dup }; }
+  const s = { id: uid(), label: x.label, query: extra.query || x.label, lat: x.lat, lng: x.lng, banId: x.banId || null, verify: !!extra.verify, status: 'todo', qty: 1, note: extra.note || '', win: extra.win || null };
+  const m = memo[mkey(s)];
+  if (m && m.note && !s.note) { s.note = m.note; s.memo = true; }
+  S.stops.push(s); S.order.push(s.id);
+  return { s };
+}
+function clearDemo() {
+  if (!S.demo) return;
+  S = Object.assign(def(), { time: S.time, svc: S.svc, endMode: S.endMode === 'fixed' ? 'loop' : S.endMode });
+  setMat(null); routeGeo = null; fitSig = '';
+}
+function addFromSearch(x) {
+  clearDemo();
+  const verify = !!x.type && x.type !== 'housenumber';
+  const r = addStop(x, { verify });
+  S.opt = null; save(); render();
+  toast(r.dup ? `Déjà dans la liste : ${r.dup.qty} colis à cette adresse` : (verify ? 'Ajouté, position approximative : à vérifier' : 'Arrêt ajouté') + (r.s && r.s.memo ? ' · note retrouvée dans ton carnet' : ''));
+}
+function setStart(x) { clearDemo(); S.start = { label: x.label, lat: x.lat, lng: x.lng }; S.opt = null; routeGeo = null; save(); render(); toast('Point de départ enregistré'); }
+function setEnd(x) { S.end = { label: x.label, lat: x.lat, lng: x.lng }; S.opt = null; routeGeo = null; save(); render(); toast('Point d’arrivée enregistré'); }
+
+function loadDemo(silent) {
+  S = Object.assign(def(), { time: S.time || '08:30', svc: S.svc ?? 2, demo: true });
+  S.start = Object.assign({}, DEMO.start);
+  for (const [label, lat, lng, note, win] of DEMO.stops) addStop({ label, lat, lng, banId: null }, { note: note || '', win: win || null });
+  setMat(null); store.set(MAT, null); routeGeo = null; fitSig = '';
+  save(); show('prep'); render();
+  if (!silent) toast('Tournée d’exemple chargée : appuie sur « Optimiser la tournée »');
+}
+
+async function importList() {
+  const lines = $('#ta-paste').value.split(/\r?\n/).map(Core.parseLine).filter(Boolean);
+  if (!lines.length) { toast('Colle au moins une adresse'); return; }
+  overlay(`Recherche des adresses… 0/${lines.length}`);
+  const res = new Array(lines.length);
+  let next = 0, done = 0, failed = 0;
+  const worker = async () => {
+    while (next < lines.length) {
+      const i = next++;
+      try { res[i] = (await geocode(lines[i].addr, { limit: 1, auto: false }))[0] || null; }
+      catch (e) { res[i] = null; failed++; }
+      overlay(`Recherche des adresses… ${++done}/${lines.length}`);
+    }
+  };
+  await Promise.all([worker(), worker(), worker(), worker()]);
+  hideOverlay();
+  if (failed === lines.length) { toast(net === false ? 'Pas d’accès Internet ici : impossible de chercher les adresses.' : 'Recherche d’adresses impossible pour le moment, réessaie.'); return; }
+  clearDemo();
+  let flagged = 0, lost = 0;
+  lines.forEach((L, i) => {
+    const x = res[i];
+    if (!x) {
+      lost++;
+      const s = { id: uid(), label: L.addr, query: L.addr, lat: null, lng: null, banId: null, verify: true, status: 'todo', qty: 1, note: L.note, win: L.win };
+      S.stops.push(s); S.order.push(s.id);
+      return;
+    }
+    const verify = x.score < 0.6 || (!!x.type && x.type !== 'housenumber');
+    if (verify) flagged++;
+    addStop(x, { query: L.addr, note: L.note, win: L.win, verify });
+  });
+  $('#ta-paste').value = ''; $('#paste-box').hidden = true;
+  S.opt = null; save(); render();
+  toast(plural(lines.length, 'adresse ajoutée', 'adresses ajoutées') + (flagged ? ` · ${flagged} à vérifier` : '') + (lost ? ` · ${plural(lost, 'introuvable')}` : ''));
+}
+
+async function optimize(fromHere = false) {
+  if (!S.start) { toast('Indique d’abord ton point de départ'); show('prep'); $('#in-start').focus(); return; }
+  const todo = S.order.map(byId).filter(s => located(s) && s.status === 'todo');
+  if (todo.length < 2) { toast(todo.length ? 'Il ne reste qu’un arrêt' : 'Ajoute au moins 2 arrêts'); return; }
+  const doneList = S.order.map(byId).filter(s => located(s) && s.status !== 'todo');
+  const origin = fromHere && doneList.length ? doneList.reduce((x, y) => ((y.doneAt || 0) >= (x.doneAt || 0) ? y : x)) : S.start;
+  const pts = [origin, ...todo];
+  let end = 'open';
+  if (S.endMode === 'loop') { if (origin === S.start) end = 'loop'; else { pts.push(S.start); end = pts.length - 1; } }
+  else if (S.endMode === 'fixed' && S.end) { pts.push(S.end); end = pts.length - 1; }
+  $('#btn-opt').disabled = true;
+  overlay('Calcul des temps de trajet…');
+  let M;
+  try { M = await roadMatrix(pts, p => overlay(`Calcul des temps de trajet… ${Math.round(p * 100)} %`)); }
+  catch (e) { M = Core.estimate(pts); M.src = 'est'; }
+  cacheMatrix(pts, M);
+  overlay('Recherche du meilleur ordre…');
+  await frame();
+  const t0 = fromHere && doneList.length ? minutesOfDay(Date.now()) * 60 : toMin(S.time) * 60;
+  const tw = pts.map((p, i) => (i > 0 && i !== end && p.win) ? { a: p.win.a != null ? p.win.a * 60 : null, b: p.win.b != null ? p.win.b * 60 : null } : null);
+  const svc = pts.map((p, i) => (i === 0 || i === end) ? 0 : svcOf(p));
+  let res;
+  try { res = Core.solve(M.dur, end, { budgetMs: 1200, tw, svc, t0, seed: 7 }); }
+  catch (e) { hideOverlay(); $('#btn-opt').disabled = false; toast('Le calcul a échoué : ' + e.message); return; }
+  const endP = end === 'loop' ? origin : end === 'open' ? null : pts[end];
+  const entry = S.stops.filter(s => todo.includes(s));
+  const optList = res.order.map(i => pts[i]);
+  S.opt = { src: M.src, base: seqStats(origin, entry, endP), opt: seqStats(origin, optList, endP), at: Date.now(), manual: false, tw: tw.some(Boolean) };
+  S.order = [...doneList.map(s => s.id), ...optList.map(s => s.id), ...S.order.filter(id => !located(byId(id)))];
+  routeGeo = null; save();
+  hideOverlay(); $('#btn-opt').disabled = false;
+  render();
+  toast(M.src === 'osrm' ? 'Tournée optimisée avec les vrais temps de trajet' : 'Tournée optimisée (estimation à vol d’oiseau)');
+}
+
+function pushHist() { S.hist.push({ order: S.order.slice(), st: S.stops.map(s => [s.id, s.status, s.doneAt || 0]) }); if (S.hist.length > 30) S.hist.shift(); }
+const curStop = () => S.order.map(byId).find(s => located(s) && s.status === 'todo');
+function goAction(g) {
+  if (g === 'undo') {
+    const h = S.hist.pop(); if (!h) return;
+    S.order = h.order;
+    for (const [id, st, at] of h.st) { const x = byId(id); if (x) { x.status = st; x.doneAt = at || undefined; } }
+    save(); render(); toast('Action annulée'); return;
+  }
+  if (g === 'reopt') { optimize(true); return; }
+  if (g === 'retry') { pushHist(); for (const x of S.stops) if (x.status === 'fail') x.status = 'todo'; save(); render(); optimize(true); return; }
+  const s = curStop(); if (!s) return;
+  pushHist();
+  if (g === 'done' || g === 'fail') { s.status = g; s.doneAt = Date.now(); toast(g === 'done' ? 'Livré' : 'Noté absent'); }
+  else if (g === 'later') { S.order = S.order.filter(id => id !== s.id).concat(s.id); toast('Arrêt repoussé à la fin'); }
+  save(); render();
+  try { window.scrollTo(0, 0); } catch (e) {}
+}
+
+function openEdit(id) {
+  const s = byId(id); if (!s) return;
+  editId = id; fixPick = null;
+  $('#sh-addr').textContent = s.label || s.query;
+  $('#sh-state').textContent = !located(s) ? 'Adresse introuvable : cherche la bonne ci-dessous.' : s.verify ? 'Position approximative : vérifie que c’est la bonne adresse.' : '';
+  $('#sh-fix').value = !located(s) || s.verify ? (s.query || '') : '';
+  $('#sh-a').value = s.win && s.win.a != null ? clock(s.win.a) : '';
+  $('#sh-b').value = s.win && s.win.b != null ? clock(s.win.b) : '';
+  $('#sh-qty').value = s.qty || 1;
+  $('#sh-note').value = s.note || '';
+  $('#sh-keep').checked = true;
+  $('#sheet').hidden = false;
+}
+function closeEdit() { $('#sheet').hidden = true; editId = null; fixPick = null; }
+function saveEdit() {
+  const s = byId(editId); if (!s) { closeEdit(); return; }
+  const a = $('#sh-a').value, b = $('#sh-b').value;
+  const win = a || b ? { a: a ? toMin(a) : null, b: b ? toMin(b) : null } : null;
+  if (win && win.a != null && win.b != null && win.b <= win.a) { toast('Le créneau doit finir après son début'); return; }
+  if (fixPick) {
+    Object.assign(s, { label: fixPick.label, lat: fixPick.lat, lng: fixPick.lng, banId: fixPick.banId, verify: !!fixPick.type && fixPick.type !== 'housenumber' });
+    S.opt = null; routeGeo = null;
+  }
+  s.win = win;
+  s.qty = Math.max(1, Math.min(99, parseInt($('#sh-qty').value, 10) || 1));
+  s.note = $('#sh-note').value.trim();
+  if ($('#sh-keep').checked && located(s)) {
+    const k = mkey(s);
+    if (s.note) memo[k] = { label: s.label, note: s.note, t: Date.now() }; else delete memo[k];
+    store.set(MEMO, memo);
+  }
+  save(); closeEdit(); render(); toast('Arrêt enregistré');
+}
+function deleteStop() {
+  const id = editId; if (!id) return;
+  S.stops = S.stops.filter(s => s.id !== id); S.order = S.order.filter(x => x !== id);
+  if (S.opt) S.opt.manual = true;
+  routeGeo = null; save(); closeEdit(); render(); toast('Arrêt supprimé');
+}
+
+// ---------- affichage ----------
+function render() { renderBanner(); renderSettings(); renderStops(); renderSummary(); renderHead(); renderGo(); renderMemo(); if (view === 'map') renderMap(); }
+
+function renderBanner() {
+  const b = $('#banner');
+  if (net !== false) { b.hidden = true; return; }
+  b.hidden = false;
+  $('#banner-in').innerHTML = inFrame
+    ? '<p><b>Ici, l’appli n’a pas accès à Internet.</b> C’est normal dans l’aperçu de Claude : la recherche d’adresses et les vrais temps de trajet sont coupés, l’optimisation utilise une estimation à vol d’oiseau. Ouvre le fichier dans ton navigateur pour l’utiliser pour de vrai.</p>' + (S.demo ? '' : '<button class="btn" type="button" data-demo>Voir la tournée d’exemple</button>')
+    : '<p><b>Pas de connexion aux services d’adresses et d’itinéraires.</b> Vérifie ta connexion Internet. En attendant, l’optimisation utilise une estimation à vol d’oiseau.</p>';
+}
+function renderSettings() {
+  const st = $('#in-start'), en = $('#in-end'), ti = $('#in-time'), sv = $('#in-svc');
+  if (document.activeElement !== st) st.value = S.start ? S.start.label : '';
+  if (document.activeElement !== en) en.value = S.end ? S.end.label : '';
+  $('#sel-end').value = S.endMode;
+  $('#end-wrap').hidden = S.endMode !== 'fixed';
+  if (document.activeElement !== ti) ti.value = S.time;
+  if (document.activeElement !== sv) sv.value = S.svc;
+  const endTxt = S.endMode === 'loop' ? 'Retour au départ' : S.endMode === 'open' ? 'Fin au dernier arrêt' : S.end ? 'Arrivée : ' + shortLabel(S.end.label) : 'Arrivée à choisir';
+  $('#opts-sum').textContent = `${endTxt} · départ ${S.time} · ${S.svc} min par arrêt`;
+  $('#demo-strip').hidden = !S.demo;
+}
+function renderStops() {
+  const ol = $('#stops');
+  $('#empty').hidden = S.stops.length > 0;
+  const sc = schedule();
+  let n = 0;
+  ol.innerHTML = S.order.map(id => {
+    const s = byId(id); if (!s) return '';
+    const ok = located(s); if (ok) n++;
+    const eta = sc && ok && s.status === 'todo' ? sc.eta[id] : null;
+    const bad = eta != null && s.win && ((s.win.b != null && eta > s.win.b) || (s.win.a != null && eta < s.win.a));
+    const meta = [
+      eta != null ? `<b class="eta${bad ? ' bad' : ''}">${clock(eta)}</b>` : '',
+      s.status === 'done' ? '<span>livré</span>' : s.status === 'fail' ? '<span>absent</span>' : '',
+      s.win ? `<span class="chip${bad ? ' bad' : ''}">${esc(Core.winText(s.win))}</span>` : '',
+      s.qty > 1 ? `<span class="chip">${s.qty} colis</span>` : '',
+      !ok ? '<span class="chip bad">introuvable</span>' : s.verify ? '<span class="chip warn">à vérifier</span>' : '',
+      s.note ? `<span class="note">${esc(s.note)}</span>` : ''
+    ].join('');
+    return `<li class="stop ${s.status}${!ok ? ' lost' : ''}" data-id="${esc(id)}"><span class="num">${ok ? n : '?'}</span>`
+      + `<button class="body" type="button" data-a="edit"><span class="addr">${esc(s.label || s.query)}</span>${meta ? `<span class="meta">${meta}</span>` : ''}</button>`
+      + `<span class="mv"><button type="button" data-a="up" aria-label="Monter">↑</button><button type="button" data-a="down" aria-label="Descendre">↓</button></span></li>`;
+  }).join('');
+}
+function renderSummary() {
+  const el = $('#summary'), n = S.stops.filter(located).length;
+  if (!S.start || !n) { el.hidden = true; return; }
+  const sc = schedule(), o = S.opt;
+  el.hidden = false;
+  const title = o ? (o.manual ? 'Ordre retouché à la main' : 'Tournée optimisée') : 'Ordre de ta liste, pas encore optimisé';
+  let gain = '';
+  if (o && !o.manual && o.base && o.opt) {
+    const dt = o.base.travel - o.opt.travel, dd = o.base.dist - o.opt.dist;
+    gain = dt > 90 ? `<p><span class="gain">−${dur(dt)} · −${km(dd)}</span> de route par rapport à l’ordre de ta liste</p>`
+      : o.tw ? '<p>Ordre choisi pour tenir les créneaux plutôt que pour le trajet le plus court.</p>' : '<p>L’ordre de ta liste était déjà presque optimal.</p>';
+  }
+  const why = s => { const e = sc.eta[s.id]; return s.win.b != null && e > s.win.b ? 'en retard' : 'trop tôt'; };
+  const miss = sc.miss.length ? `<p class="warnline">${plural(sc.miss.length, 'créneau', 'créneaux')} à risque : ${sc.miss.slice(0, 3).map(s => esc(shortLabel(s.label)) + ' (' + Core.winText(s.win) + ', prévu ' + clock(sc.eta[s.id]) + ', ' + why(s) + ')').join(', ')}${sc.miss.length > 3 ? '…' : ''}</p>` : '';
+  const src = !o ? 'Estimation à vol d’oiseau tant que tu n’as pas optimisé' : o.src === 'osrm' ? 'Calculé avec les vrais temps de trajet (OpenStreetMap)' : 'Estimation à vol d’oiseau : pas d’accès aux vrais temps de trajet';
+  el.innerHTML = `<h2>${title}</h2><div class="figs"><span>${dur(sc.total)}<small>route + arrêts</small></span><span>${km(sc.dist)}<small>${plural(n, 'arrêt')}</small></span><span>${clock(sc.end)}<small>fin estimée</small></span></div>${gain}${miss}<p class="src">${src}${S.demo ? ' · tournée d’exemple' : ''}</p>`;
+}
+function renderHead() {
+  const n = S.stops.filter(located).length, left = S.stops.filter(s => located(s) && s.status === 'todo').length;
+  $('#hstats').textContent = !n ? '' : left < n ? `${left} restant${left > 1 ? 's' : ''} / ${n}` : plural(n, 'arrêt');
+}
+function navLinks(s) {
+  const ll = s.lat.toFixed(6) + ',' + s.lng.toFixed(6);
+  return [['Waze', `https://waze.com/ul?ll=${ll}&navigate=yes`], ['Google Maps', `https://www.google.com/maps/dir/?api=1&destination=${ll}&travelmode=driving`], ['Plans', `https://maps.apple.com/?daddr=${ll}&dirflg=d`]]
+    .map(([t, u]) => `<a class="nav" href="${u}" target="_blank" rel="noopener">${t}</a>`).join('');
+}
+function renderGo() {
+  const el = $('#go'), list = S.order.map(byId).filter(located);
+  if (!list.length) { el.innerHTML = '<p class="emptyline">Ajoute tes arrêts dans « Préparer » et optimise la tournée pour commencer.</p>'; return; }
+  const done = list.filter(s => s.status !== 'todo').length, cur = list.find(s => s.status === 'todo');
+  const prog = `<div class="prog"><i style="width:${Math.round(done / list.length * 100)}%"></i></div>`;
+  const undo = `<button class="link" type="button" data-g="undo"${S.hist.length ? '' : ' disabled'}>Annuler la dernière action</button>`;
+  if (!cur) {
+    const ok = list.filter(s => s.status === 'done'), ko = list.filter(s => s.status === 'fail');
+    el.innerHTML = `${prog}<p class="count">Tout est fait</p><article class="sign"><h2>Tournée terminée</h2><p class="city">${plural(ok.length, 'livraison')} · ${plural(ko.length, 'absent')}</p></article>`
+      + (ko.length ? `<h3 class="h3">Absents</h3><ol class="next">${ko.map(s => `<li><span class="num">${list.indexOf(s) + 1}</span><span>${esc(s.label)}</span></li>`).join('')}</ol><div class="links"><button class="link" type="button" data-g="retry">Repasser chez les absents</button>${undo}</div>` : `<div class="links">${undo}</div>`);
+    return;
+  }
+  const eta = liveEta(), [street, city] = splitLabel(cur.label), pos = list.indexOf(cur) + 1;
+  const when = [cur.win ? 'Créneau ' + Core.winText(cur.win) : '', eta[cur.id] != null ? 'prévu vers ' + clock(eta[cur.id]) : '', cur.qty > 1 ? cur.qty + ' colis' : ''].filter(Boolean).join(' · ');
+  const nexts = list.filter(s => s.status === 'todo' && s !== cur).slice(0, 4);
+  el.innerHTML = `${prog}<p class="count">${done} sur ${list.length} faits · ${plural(list.length - done, 'restant')}</p>`
+    + `<article class="sign" aria-label="Arrêt en cours"><span class="cart">${pos}</span><h2>${esc(street)}</h2>${city ? `<p class="city">${esc(city)}</p>` : ''}`
+    + `${cur.note ? `<p class="cnote">${esc(cur.note)}</p>` : ''}${when ? `<p class="when">${esc(when)}</p>` : ''}<div class="navs">${navLinks(cur)}</div></article>`
+    + `<div class="acts"><button class="ok" type="button" data-g="done">Livré</button><button class="ko" type="button" data-g="fail">Absent</button><button type="button" data-g="later">Plus tard</button></div>`
+    + `<div class="links">${undo}<button class="link" type="button" data-g="reopt">Recalculer la suite</button></div>`
+    + (nexts.length ? `<h3 class="h3">Ensuite</h3><ol class="next">${nexts.map(s => `<li><span class="num">${list.indexOf(s) + 1}</span><span>${esc(shortLabel(s.label))}</span>${eta[s.id] != null ? `<span class="t">${clock(eta[s.id])}</span>` : ''}</li>`).join('')}</ol>` : '');
+}
+function renderMemo() {
+  const q = norm($('#memo-q').value), all = Object.entries(memo);
+  const items = all.filter(([, v]) => !q || norm(v.label + ' ' + v.note).includes(q)).sort((a, b) => (b[1].t || 0) - (a[1].t || 0));
+  $('#memo-list').innerHTML = items.length
+    ? items.map(([k, v]) => `<li><div><b>${esc(v.label)}</b><p>${esc(v.note)}</p></div><button class="btn" type="button" data-k="${esc(k)}">Supprimer</button></li>`).join('')
+    : `<li class="emptyline">${all.length ? 'Aucun résultat.' : 'Pas encore de notes. Touche un arrêt dans « Préparer » et ajoute une note : elle reviendra toute seule la prochaine fois.'}</li>`;
+}
+function renderMap() {
+  const msg = $('#map-msg');
+  if (!window.L) { msg.hidden = false; msg.textContent = 'La carte n’a pas pu se charger (pas d’accès Internet).'; return; }
+  msg.hidden = net !== false;
+  msg.textContent = 'Fond de carte indisponible ici : tu vois quand même l’ordre des arrêts.';
+  if (!map) {
+    map = L.map('map', { zoomControl: true, zoomSnap: 0.25 });
+    L.tileLayer('https://tile.openstreetmap.org/{z}/{x}/{y}.png', { maxZoom: 19, attribution: '&copy; OpenStreetMap' }).addTo(map);
+    layer = L.layerGroup().addTo(map);
+    map.setView([46.6, 2.4], 6);
+  }
+  setTimeout(() => map.invalidateSize(), 60);
+  layer.clearLayers();
+  const list = S.order.map(byId).filter(located), pts = [];
+  const icon = (cls, txt, w, h) => L.divIcon({ className: '', html: `<span class="mk ${cls}">${txt}</span>`, iconSize: [w, h], iconAnchor: [w / 2, h / 2] });
+  if (S.start) { pts.push([S.start.lat, S.start.lng]); L.marker(pts[0], { icon: icon('dep', 'D', 30, 30) }).bindPopup('Départ : ' + esc(S.start.label)).addTo(layer); }
+  list.forEach((s, i) => {
+    const p = [s.lat, s.lng]; pts.push(p);
+    L.marker(p, { icon: icon(s.status, i + 1, 30, 22), zIndexOffset: s.status === 'todo' ? 1000 - i : 0 })
+      .bindPopup(`<b>${i + 1}.</b> ${esc(s.label)}${s.note ? '<br><i>' + esc(s.note) + '</i>' : ''}`).addTo(layer);
+  });
+  const e = endPoint();
+  if (e && list.length) {
+    pts.push([e.lat, e.lng]);
+    if (S.endMode === 'fixed') L.marker([e.lat, e.lng], { icon: icon('dep', 'A', 30, 30) }).bindPopup('Arrivée : ' + esc(e.label)).addTo(layer);
+  }
+  const sig = pts.map(p => p[0].toFixed(5) + ',' + p[1].toFixed(5)).join(';');
+  if (routeGeo && routeGeo.sig === sig) L.polyline(routeGeo.coords, { color: '#1a4bd6', weight: 5, opacity: .75 }).addTo(layer);
+  else if (pts.length > 1) { L.polyline(pts, { color: '#1a4bd6', weight: 3, opacity: .7, dashArray: '6 8' }).addTo(layer); if (net !== false) fetchRoute(pts, sig); }
+  if (pts.length && fitSig !== sig) { fitSig = sig; map.fitBounds(L.latLngBounds(pts), { padding: [36, 36], maxZoom: 16 }); }
+}
+function show(v) {
+  view = v;
+  for (const s of $$('.view')) s.hidden = s.id !== 'v-' + v;
+  for (const b of $$('.tabs button')) { const on = b.dataset.v === v; b.classList.toggle('on', on); if (on) b.setAttribute('aria-current', 'page'); else b.removeAttribute('aria-current'); }
+  if (v === 'map') renderMap();
+  try { window.scrollTo(0, 0); } catch (e) {}
+}
+
+// ---------- recherche d'adresse avec suggestions ----------
+function setupAC(input, onPick, keep) {
+  const ul = input.parentElement.querySelector('.sugg');
+  let timer = 0, items = [], seq = 0;
+  const close = () => { ul.innerHTML = ''; ul.hidden = true; items = []; };
+  const pick = x => { onPick(x); input.value = keep ? x.label : ''; close(); };
+  input.addEventListener('input', () => {
+    clearTimeout(timer);
+    const q = input.value.trim();
+    if (q.length < 3) { close(); return; }
+    timer = setTimeout(async () => {
+      const my = ++seq;
+      try {
+        const r = await geocode(q, { limit: 6 });
+        if (my !== seq) return;
+        items = r;
+        ul.innerHTML = r.length ? r.map((x, i) => `<li><button type="button" data-i="${i}">${esc(x.label)}${x.type && x.type !== 'housenumber' ? ' <small>(rue ou commune entière)</small>' : ''}</button></li>`).join('') : '<li class="none">Aucune adresse trouvée</li>';
+      } catch (e) {
+        if (my !== seq) return;
+        items = [];
+        ul.innerHTML = `<li class="none">${net === false ? 'Recherche d’adresse indisponible ici (pas d’accès Internet)' : 'Recherche impossible pour le moment'}</li>`;
+      }
+      ul.hidden = false;
+    }, 250);
+  });
+  input.addEventListener('keydown', e => {
+    if (e.key === 'Enter') { e.preventDefault(); if (items[0]) pick(items[0]); }
+    else if (e.key === 'Escape') close();
+  });
+  ul.addEventListener('mousedown', e => e.preventDefault());
+  ul.addEventListener('click', e => { const b = e.target.closest('button[data-i]'); if (b && items[+b.dataset.i]) pick(items[+b.dataset.i]); });
+  input.addEventListener('blur', () => setTimeout(() => { close(); if (keep && input !== $('#sh-fix')) renderSettings(); }, 220));
+}
+
+// ---------- branchements ----------
+setupAC($('#in-start'), setStart, true);
+setupAC($('#in-end'), setEnd, true);
+setupAC($('#in-stop'), addFromSearch, false);
+setupAC($('#sh-fix'), x => { fixPick = x; $('#sh-addr').textContent = x.label; $('#sh-state').textContent = 'Nouvelle adresse choisie : appuie sur Enregistrer.'; }, true);
+
+$('#btn-here').addEventListener('click', () => {
+  const fail = () => toast('Position indisponible ici : tape l’adresse du dépôt');
+  if (!navigator.geolocation) { fail(); return; }
+  toast('Recherche de ta position…');
+  try {
+    navigator.geolocation.getCurrentPosition(async pos => {
+      const p = { lat: pos.coords.latitude, lng: pos.coords.longitude };
+      setStart({ label: (await reverse(p)) || 'Ma position', lat: p.lat, lng: p.lng });
+    }, fail, { enableHighAccuracy: true, timeout: 12000, maximumAge: 60000 });
+  } catch (e) { fail(); }
+});
+$('#sel-end').addEventListener('change', e => { S.endMode = e.target.value; S.opt = null; routeGeo = null; save(); render(); if (S.endMode === 'fixed' && !S.end) $('#in-end').focus(); });
+$('#in-time').addEventListener('change', e => { if (e.target.value) { S.time = e.target.value; save(); render(); } });
+$('#in-svc').addEventListener('change', e => { const v = Math.max(0, Math.min(30, parseInt(e.target.value, 10) || 0)); S.svc = v; e.target.value = v; save(); render(); });
+$('#btn-paste').addEventListener('click', () => { const b = $('#paste-box'); b.hidden = !b.hidden; if (!b.hidden) $('#ta-paste').focus(); });
+$('#btn-import').addEventListener('click', importList);
+$('#btn-demo').addEventListener('click', () => loadDemo(false));
+$('#banner').addEventListener('click', e => { if (e.target.closest('[data-demo]')) loadDemo(false); });
+$('#btn-opt').addEventListener('click', () => optimize(false));
+$('#btn-clear').addEventListener('click', e => {
+  const b = e.currentTarget;
+  if (b.dataset.armed) {
+    const keep = S.demo ? {} : { start: S.start, endMode: S.endMode, end: S.end };
+    S = Object.assign(def(), keep, { time: S.time, svc: S.svc });
+    setMat(null); store.set(MAT, null); routeGeo = null; fitSig = '';
+    delete b.dataset.armed; b.textContent = 'Nouvelle tournée';
+    save(); render(); toast(keep.start ? 'Tournée vidée, ton point de départ est gardé' : 'Tournée vidée');
+  } else {
+    b.dataset.armed = '1'; b.textContent = 'Appuie encore pour tout effacer';
+    setTimeout(() => { delete b.dataset.armed; b.textContent = 'Nouvelle tournée'; }, 3500);
+  }
+});
+$('#stops').addEventListener('click', e => {
+  const li = e.target.closest('li[data-id]'); if (!li) return;
+  const a = e.target.closest('[data-a]'), id = li.dataset.id;
+  if (!a) return;
+  if (a.dataset.a === 'edit') { openEdit(id); return; }
+  const i = S.order.indexOf(id), j = a.dataset.a === 'up' ? i - 1 : i + 1;
+  if (i < 0 || j < 0 || j >= S.order.length) return;
+  [S.order[i], S.order[j]] = [S.order[j], S.order[i]];
+  if (S.opt) S.opt.manual = true;
+  routeGeo = null; save(); render();
+  const again = $(`#stops li[data-id="${id}"] [data-a="${a.dataset.a}"]`);
+  if (again) again.focus();
+});
+$('#go').addEventListener('click', e => { const b = e.target.closest('[data-g]'); if (b && !b.disabled) goAction(b.dataset.g); });
+$('#memo-q').addEventListener('input', renderMemo);
+$('#memo-list').addEventListener('click', e => {
+  const b = e.target.closest('[data-k]'); if (!b) return;
+  delete memo[b.dataset.k]; store.set(MEMO, memo); renderMemo(); toast('Note supprimée du carnet');
+});
+$('#sh-save').addEventListener('click', saveEdit);
+$('#sh-del').addEventListener('click', deleteStop);
+$('#sh-close').addEventListener('click', closeEdit);
+$('#sheet').addEventListener('click', e => { if (e.target.id === 'sheet') closeEdit(); });
+document.addEventListener('keydown', e => { if (e.key === 'Escape' && !$('#sheet').hidden) closeEdit(); });
+for (const b of $$('.tabs button')) b.addEventListener('click', () => show(b.dataset.v));
+
+if (!saved) loadDemo(true); else render();
+geocode('paris', { limit: 1 }).catch(() => {});
+}
+</script>
+</body>
+</html>
