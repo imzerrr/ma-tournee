@@ -4,6 +4,9 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="theme-color" content="#1a4bd6">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Ma Tournée">
+<link rel="apple-touch-icon" href="icon.png">
 <title>Ma Tournée</title>
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -105,7 +108,7 @@ textarea{resize:vertical;line-height:1.45}
 <p class="hint">Une adresse par ligne. Ajoute si tu veux un créneau (10h-11h, avant 12h, après 14h) et une note après « / ». Astuce : l’appareil photo de ton téléphone sait copier le texte d’une étiquette.</p>
 <button id="btn-import" class="btn primary" type="button">Ajouter ces adresses</button>
 </div>
-<p id="demo-strip" class="strip" hidden>Tournée d’exemple à Paris 11e, positions approximatives. Ta première vraie adresse l’efface.</p>
+<p id="demo-strip" class="strip" hidden>Tournée d’exemple : 77 arrêts sur Beynes, Villiers, Neauphle, Jouars-Pontchartrain, Thiverval-Grignon et Saint-Germain-de-la-Grange, avec 2 relais. Positions à l’échelle de la rue. Ta première vraie adresse l’efface.</p>
 </div>
 
 <style>
@@ -525,35 +528,88 @@ let S = Object.assign(def(), saved && typeof saved === 'object' ? saved : {});
 let memo = store.get(MEMO) || {};
 let mat = null, matIdx = null, net = null, view = 'prep', map = null, layer = null, routeGeo = null, routeBusy = '', fitSig = '', editId = null, fixPick = null, toastT = 0;
 
-// Tournée d'exemple : rues réelles de Paris 11e, numéros et positions approximatifs
+// Tournée d'exemple : vraies rues (Base Adresse Nationale) de Beynes, Villiers-Saint-Frédéric, Neauphle,
+// Jouars-Pontchartrain, Thiverval-Grignon et Saint-Germain-de-la-Grange, positionnées au niveau de la rue, + 2 relais Pickup
 const DEMO = {
-  start: { label: 'Dépôt (exemple), Porte de Montreuil 75020 Paris', lat: 48.85355, lng: 2.41060 },
-  // Rangée rue par rue, comme une liste saisie à la main
+  start: { label: 'Départ (exemple), Neauphle-le-Château 78640', lat: 48.81500, lng: 1.90400 },
   stops: [
-    ['12 Rue Oberkampf 75011 Paris', 48.86440, 2.36980],
-    ['96 Rue Oberkampf 75011 Paris', 48.86630, 2.37900],
-    ['140 Rue Oberkampf 75011 Paris', 48.86820, 2.38350],
-    ['30 Rue de la Roquette 75011 Paris', 48.85450, 2.37260, 'Code 2580A'],
-    ['120 Rue de la Roquette 75011 Paris', 48.85820, 2.38150],
-    ['160 Rue de la Roquette 75011 Paris', 48.85970, 2.38600],
-    ['25 Rue de Charonne 75011 Paris', 48.85300, 2.37600],
-    ['98 Rue de Charonne 75011 Paris', 48.85470, 2.38480],
-    ['150 Rue de Charonne 75011 Paris', 48.85600, 2.39120],
-    ['45 Boulevard Voltaire 75011 Paris', 48.86280, 2.37080],
-    ['120 Boulevard Voltaire 75011 Paris', 48.85860, 2.37860],
-    ['210 Boulevard Voltaire 75011 Paris', 48.85300, 2.38880],
-    ['8 Avenue Parmentier 75011 Paris', 48.85800, 2.37950],
-    ['70 Avenue Parmentier 75011 Paris', 48.86280, 2.37450],
-    ['120 Avenue Parmentier 75011 Paris', 48.86720, 2.37060],
-    ['40 Rue Saint-Maur 75011 Paris', 48.86120, 2.38120],
-    ['110 Rue Saint-Maur 75011 Paris', 48.86550, 2.37900],
-    ['15 Rue de Montreuil 75011 Paris', 48.85100, 2.38600],
-    ['80 Rue de Montreuil 75011 Paris', 48.85080, 2.39250, 'Colis lourd'],
-    ['75 Rue Jean-Pierre Timbaud 75011 Paris', 48.86700, 2.37450, 'Sonner chez le gardien'],
-    ['18 Rue de la Folie-Méricourt 75011 Paris', 48.86300, 2.36800, '', { a: 600, b: 660 }],
-    ['22 Rue Léon Frot 75011 Paris', 48.85400, 2.38620],
-    ['9 Rue Popincourt 75011 Paris', 48.85900, 2.37650],
-    ['60 Boulevard de Charonne 75011 Paris', 48.85300, 2.39580, 'Entreprise, fermée de 12h à 14h', { a: null, b: 720 }]
+    ["Rue de Chambord 78760 Jouars-Pontchartrain", 48.784194, 1.92739],
+    ["Rue du Moulin 78760 Jouars-Pontchartrain", 48.772014, 1.891503],
+    ["Rue du Stade 78640 Neauphle-le-Château", 48.81682, 1.903483],
+    ["Rue Sainte-Appoline 78640 Neauphle-le-Château", 48.816065, 1.902905, "Code portail 1958"],
+    ["Rue Raymond Lefèvre 78760 Jouars-Pontchartrain", 48.803752, 1.904793],
+    ["Rue de la Gare 78640 Villiers-Saint-Frédéric", 48.815411, 1.878516],
+    ["Rue Louis Phélypeaux 78640 Neauphle-le-Château", 48.814965, 1.908992],
+    ["Rue Georges Brassens 78650 Beynes", 48.848048, 1.883451],
+    ["Rue de la Butte à Madame 78760 Jouars-Pontchartrain", 48.79939, 1.912744],
+    ["Rue des Soupirs 78640 Neauphle-le-Château", 48.81494, 1.901279, "Sonner chez le voisin si absent"],
+    ["Rue Mortemart 78640 Villiers-Saint-Frédéric", 48.817653, 1.893444],
+    ["Rue des Coteaux 78650 Beynes", 48.855104, 1.879309],
+    ["Rue de la Belle Epine 78650 Beynes", 48.85852, 1.904653, "", {a: 600, b: 660}],
+    ["Rue de la Galleterie 78760 Jouars-Pontchartrain", 48.796019, 1.910242],
+    ["Rue Paul Claudel 78760 Jouars-Pontchartrain", 48.806264, 1.898412],
+    ["Rue des Sablons 78640 Villiers-Saint-Frédéric", 48.816419, 1.889514],
+    ["Rue Saint-Nicolas 78640 Neauphle-le-Château", 48.815802, 1.90007],
+    ["Rue des 2 Neauphle 78640 Villiers-Saint-Frédéric", 48.813031, 1.884904, "Chien dans le jardin"],
+    ["Rue de la Dauberie 78760 Jouars-Pontchartrain", 48.775266, 1.894419],
+    ["Rue Baudelaire 78640 Saint-Germain-de-la-Grange", 48.82231, 1.914768],
+    ["Relais Pickup, 1 Rue Saint Martin 78640 Neauphle-le-Château", 48.814204, 1.902, "Relais Pickup : 6 colis"],
+    ["Rue de Neauphle 78760 Jouars-Pontchartrain", 48.804789, 1.901963],
+    ["Rue Marius Minnard 78640 Neauphle-le-Château", 48.814877, 1.905052],
+    ["Rue du Hameau 78640 Neauphle-le-Château", 48.814245, 1.907546],
+    ["Rue Jean Jaurès 78640 Villiers-Saint-Frédéric", 48.814987, 1.873433],
+    ["Rue de Maule 78650 Beynes", 48.861834, 1.872136],
+    ["Rue du Clos Pigeon 78650 Beynes", 48.872612, 1.883545, "", {a: null, b: 720}],
+    ["Rue des Roches 78760 Jouars-Pontchartrain", 48.782197, 1.891298],
+    ["Rue Charles de Meneau 78640 Villiers-Saint-Frédéric", 48.812821, 1.879934],
+    ["Rue de la Vallée 78640 Villiers-Saint-Frédéric", 48.820869, 1.889751],
+    ["Rue de la Butte 78640 Villiers-Saint-Frédéric", 48.818047, 1.895222],
+    ["Rue des Ecoles 78850 Thiverval-Grignon", 48.844523, 1.942197, "Colis lourd"],
+    ["Rue de Rougemont 78850 Thiverval-Grignon", 48.848128, 1.917052],
+    ["Rue Basse 78640 Neauphle-le-Vieux", 48.813928, 1.863922],
+    ["Grande Rue 78850 Thiverval-Grignon", 48.851429, 1.917685],
+    ["Rue des Rosiers 78640 Villiers-Saint-Frédéric", 48.818292, 1.897034],
+    ["Rue de Coignières 78760 Jouars-Pontchartrain", 48.780433, 1.890893],
+    ["Rue du Chateau d’Eau 78650 Beynes", 48.835744, 1.847373],
+    ["Rue de la Source 78640 Villiers-Saint-Frédéric", 48.821954, 1.891404],
+    ["Rue Pasteur 78640 Villiers-Saint-Frédéric", 48.816375, 1.873557],
+    ["Rue du Gally 78650 Beynes", 48.859806, 1.909942],
+    ["Rue de la Gare 78850 Thiverval-Grignon", 48.844532, 1.944243],
+    ["Rue de l’Estandart 78650 Beynes", 48.849981, 1.88307],
+    ["Rue de la Richarderie 78760 Jouars-Pontchartrain", 48.794733, 1.918856],
+    ["Rue du Docteur Grellière 78640 Neauphle-le-Château", 48.811505, 1.909654],
+    ["Rue de la Maladrerie 78650 Beynes", 48.86351, 1.874916, "Boîte aux lettres au fond de l’allée"],
+    ["Rue de Crespières 78850 Thiverval-Grignon", 48.850325, 1.915146],
+    ["Rue de Thiverval 78650 Beynes", 48.8597, 1.91148],
+    ["Rue des Albatros 78650 Beynes", 48.852656, 1.900387],
+    ["Rue de Chennevières 78760 Jouars-Pontchartrain", 48.796594, 1.908785],
+    ["Relais Pickup Good Bike, 3 Place Saint Martin 78650 Beynes", 48.8553, 1.8752, "Relais Pickup : 4 colis, fermé le lundi"],
+    ["Rue Victor Hugo 78640 Saint-Germain-de-la-Grange", 48.823217, 1.899575],
+    ["Rue de la Gouttière 78640 Neauphle-le-Château", 48.810992, 1.901318],
+    ["Rue de la République 78650 Beynes", 48.854773, 1.874848],
+    ["Rue de Folleville 78850 Thiverval-Grignon", 48.840948, 1.933376],
+    ["Rue du Chemin de Fer 78650 Beynes", 48.872441, 1.878269],
+    ["Rue du Roussillon 78650 Beynes", 48.852499, 1.89739],
+    ["Rue du Bas Chatron 78640 Saint-Germain-de-la-Grange", 48.823145, 1.905604],
+    ["Rue Saint-frédéric 78760 Jouars-Pontchartrain", 48.803182, 1.901641],
+    ["Rue Pasteur 78640 Saint-Germain-de-la-Grange", 48.833531, 1.897605],
+    ["Rue de la Couperie 78650 Beynes", 48.858281, 1.867591],
+    ["Rue Charles de Gaulle 78640 Villiers-Saint-Frédéric", 48.818588, 1.885688],
+    ["Rue d'Amaury 78640 Villiers-Saint-Frédéric", 48.821242, 1.890642],
+    ["Rue Frédéric Phelypeaux 78640 Villiers-Saint-Frédéric", 48.812082, 1.889671],
+    ["Rue des Saules 78650 Beynes", 48.847215, 1.886342],
+    ["Rue des Peupliers 78650 Beynes", 48.846176, 1.886048],
+    ["Rue Berlioz 78640 Villiers-Saint-Frédéric", 48.812634, 1.884373],
+    ["Rue Voltaire 78640 Saint-Germain-de-la-Grange", 48.820313, 1.911673],
+    ["Rue du Blanc Soleil 78650 Beynes", 48.856837, 1.902927],
+    ["Rue de la Tuilerie 78650 Beynes", 48.833253, 1.840182],
+    ["Rue de Fleubert 78650 Beynes", 48.850926, 1.873982],
+    ["Rue de Carcassonne 78650 Beynes", 48.859164, 1.848474],
+    ["Rue de Montfort 78760 Jouars-Pontchartrain", 48.802621, 1.904811],
+    ["Rue de Saint Germain 78640 Saint-Germain-de-la-Grange", 48.824126, 1.901667],
+    ["Rue des Bleuets 78650 Beynes", 48.854322, 1.900508],
+    ["Rue de Villancy 78640 Neauphle-le-Château", 48.811367, 1.910801],
+    ["Rue Beethoven 78640 Villiers-Saint-Frédéric", 48.814051, 1.887152]
   ]
 };
 
