@@ -290,6 +290,25 @@ html[data-theme=dark] #map .leaflet-tile-pane{filter:invert(1) hue-rotate(195deg
 .fin p{margin:0 0 8px;color:var(--label2)}
 
 /* ---------- carnet ---------- */
+.cmp{display:grid;gap:6px;padding:12px;border-radius:18px;background:var(--bg2);border:1px solid var(--line)}
+.cmp-h{margin:0 4px 2px;font-size:12.5px;font-weight:700;letter-spacing:.4px;text-transform:uppercase;color:var(--label3)}
+.cmp-r{display:flex;align-items:center;gap:10px;width:100%;text-align:left;padding:10px;border-radius:14px;background:var(--fill);border:1px solid transparent}
+.cmp-r.on{border-color:rgba(124,108,255,.6);background:rgba(124,108,255,.12)}
+.cmp-dot{width:24px;height:24px;border-radius:50%;flex:none;display:grid;place-items:center;border:2px solid var(--label3);font-size:14px;color:#fff}
+.cmp-r.on .cmp-dot{background:var(--grad);border-color:transparent}
+.cmp-dot .i{stroke-width:3}
+.cmp-t{flex:1;display:grid;gap:1px}
+.cmp-t b{font-size:15.5px}
+.cmp-t span{font-size:13px;color:var(--label2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.cmp-v{flex:none;display:grid;justify-items:end;font:700 15px/1.2 var(--round);color:var(--label2)}
+.cmp-r.on .cmp-v{color:#a99cff}
+.cmp-v small{font:600 11px var(--font);color:var(--orange)}
+.orow{cursor:default}
+.orow.off .rt b{color:var(--label2)}
+#or-list.dim{opacity:.4;pointer-events:none}
+.omv{display:flex;gap:6px;flex:none}
+.omv button{width:42px;height:38px;border-radius:12px;background:var(--fill);color:var(--label);display:grid;place-items:center;font-size:18px}
+.omv button:disabled{opacity:.3}
 .bk-ic{width:38px;height:38px;border-radius:12px;background:rgba(124,108,255,.15);color:#a99cff;display:grid;place-items:center;font-size:19px;flex:none}
 
 /* ---------- barre d'onglets ---------- */
@@ -618,6 +637,7 @@ html[data-theme=light] .ab{color:#5b4bff}
     <button class="cell" type="button" id="se-end-row" hidden><span class="cl"><b id="se-endaddr" style="font-weight:600"></b><span>Adresse d’arrivée</span></span><svg class="i chev"><use href="#i-chev"/></svg></button>
     <div class="cell"><span class="cl">Heure de départ</span><span class="cr"><input type="time" id="se-time"></span></div>
     <div class="cell"><span class="cl">Temps par arrêt</span><span class="cr stepper"><button type="button" id="se-svc-m" aria-label="Moins">−</button><b id="se-svc"></b><button type="button" id="se-svc-p" aria-label="Plus">+</button></span></div>
+    <button class="cell" type="button" id="se-order-b"><span class="cl"><b style="font-weight:600">Ordre des communes</b><span id="se-order"></span></span><svg class="i chev"><use href="#i-chev"/></svg></button>
     <label class="cell"><span class="cl">Commune par commune<span>Pas d’allers-retours entre villages. Les rues collées à la frontière (Villiers / Neauphle…) s’enchaînent quand même.</span></span><input type="checkbox" class="switch" id="se-group"></label>
    </div>
    <div id="se-end-s" hidden style="display:grid;gap:8px"><label class="search"><svg class="i"><use href="#i-search"/></svg><input id="se-end-q" placeholder="Adresse d’arrivée" autocomplete="off"></label><ul class="sugg" id="se-end-r"></ul></div>
@@ -634,6 +654,20 @@ html[data-theme=light] .ab{color:#5b4bff}
     <button class="cell" type="button" id="se-clear-memo" style="color:var(--red)">Vider le carnet d’adresses</button>
    </div>
    <p class="ghint" style="margin-top:0">ImApp, version 3. Adresses : Base Adresse Nationale (IGN). Itinéraires : OSRM, contributeurs OpenStreetMap. Codes des étiquettes : ZXing. Texte : Tesseract. Tout reste sur ce téléphone.</p>
+  </div>
+ </div>
+</div>
+
+<div class="sheet" id="sh-order" hidden>
+ <div class="backdrop" data-close></div>
+ <div class="panel" role="dialog" aria-modal="true" aria-labelledby="or-title">
+  <div class="grab"></div>
+  <div class="phead"><button class="txt" data-close>Annuler</button><h2 id="or-title">Ordre des communes</h2><button class="txt r" id="or-ok">OK</button></div>
+  <div class="pbody">
+   <div class="seg" id="or-mode"><button type="button" data-v="auto">Le plus rapide</button><button type="button" data-v="fixed">Toujours mon ordre</button></div>
+   <p class="ghint" id="or-hint" style="margin:0 4px"></p>
+   <ul class="list" id="or-list"></ul>
+   <div class="duo"><button class="btn soft" type="button" id="or-rev"><svg class="i"><use href="#i-refresh"/></svg>Inverser le sens</button><button class="btn soft" type="button" id="or-dep"><svg class="i"><use href="#i-home"/></svg>Ordre du dépôt</button></div>
   </div>
  </div>
 </div>
@@ -912,6 +946,37 @@ var Core = (function () {
     return out;
   }
 
+  // Ordre des communes imposé (par exemple celui du dépôt). ranks[i] = rang de la commune de l'arrêt i (0 = la première).
+  // Gros malus pour revenir en arrière ou sauter une commune ; le départ va vers la 1re commune, le retour part de la dernière.
+  // Dans chaque commune, l'ordre des rues et le passage d'une commune à l'autre restent optimisés.
+  function orderPenalty(C, ranks, end, opt = {}) {
+    const P = opt.pen ?? 50000, n = C.length;
+    let last = -1; for (const r of ranks) if (r != null && r > last) last = r;
+    const out = new Array(n);
+    for (let i = 0; i < n; i++) {
+      const row = Float64Array.from(C[i]), ri = ranks[i];
+      for (let j = 0; j < n; j++) {
+        if (i === j) continue;
+        const rj = ranks[j];
+        if (i === 0) { if (rj != null && rj !== 0) row[j] += P; }
+        else if (ri != null && rj != null && (rj < ri || rj > ri + 1)) row[j] += P;
+      }
+      if (ri != null && ri !== last) { if (end === 'loop') row[0] += P; else if (typeof end === 'number') row[end] += P; }
+      out[i] = row;
+    }
+    return out;
+  }
+  // Départ dans l'ordre imposé : plus proche voisin, commune après commune
+  function orderInit(C, ranks) {
+    const by = new Map(); ranks.forEach((r, i) => { if (i > 0 && r != null) { if (!by.has(r)) by.set(r, []); by.get(r).push(i); } });
+    const out = []; let cur = 0;
+    for (const r of [...by.keys()].sort((a, b) => a - b)) {
+      const left = new Set(by.get(r));
+      while (left.size) { let nj = -1, nd = Infinity; for (const j of left) if (C[cur][j] < nd) { nd = C[cur][j]; nj = j; } out.push(nj); left.delete(nj); cur = nj; }
+    }
+    return out;
+  }
+
   // C : matrice des temps (s) entre points, 0 = départ. end : 'loop' | 'open' | index du point d'arrivée.
   // o : { budgetMs, seed, tw: [{a,b} en secondes | null], svc: [s], t0: s }
   function solve(C, end, o = {}) {
@@ -978,7 +1043,7 @@ var Core = (function () {
     return s.length >= 3 ? { addr: s, note, win } : null;
   }
 
-  return { hav, estimate, solve, cohesion, blockInit, parseLine, winText, hm, _: { extend, routeCost, localSearch, nearest, exact, twParams, twState } };
+  return { hav, estimate, solve, cohesion, blockInit, orderPenalty, orderInit, parseLine, winText, hm, _: { extend, routeCost, localSearch, nearest, exact, twParams, twState } };
 })();
 </script>
 <script id="label">// Lecture d'adresse sur une étiquette : lignes OCR -> candidats { street, cp, city, role, h }
@@ -1188,17 +1253,20 @@ const IGN = 'https://data.geopf.fr/wmts?SERVICE=WMTS&REQUEST=GetTile&VERSION=1.0
 // Dépôt par défaut : agence DPD de Trappes, départ et retour
 const DEPOT = { label: 'DPD Trappes, 27bis Avenue Roger Hennequin 78190 Trappes', lat: 48.763384, lng: 1.985254 };
 const NAVS = { waze: 'Waze', gmaps: 'Google Maps', apple: 'Plans' };
+// ordre conseillé par le dépôt DPD de Trappes pour ce secteur
+const DEPOT_ORDER = ['Jouars-Pontchartrain', 'Neauphle-le-Château', 'Villiers-Saint-Frédéric', 'Saint-Germain-de-la-Grange', 'Beynes', 'Thiverval-Grignon'];
 const BASE = new URL('.', location.href).href;
 const isIOS = /iP(hone|ad|od)/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
 const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
-  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
+  set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
 const today = () => new Date().toLocaleDateString('fr-CA');
-const def = () => ({ day: today(), v: 3, start: Object.assign({}, DEPOT), endMode: 'loop', end: null, time: '08:30', svc: 2, stops: [], order: [], opt: null, hist: [], demo: false, nav: null, group: true, sound: true, theme: 'dark' });
+const def = () => ({ day: today(), v: 3, start: Object.assign({}, DEPOT), endMode: 'loop', end: null, time: '08:30', svc: 2, stops: [], order: [], opt: null, hist: [], demo: false, nav: null, group: true, sound: true, theme: 'dark', cityOrder: DEPOT_ORDER.slice(), orderOn: false });
 const saved = store.get(KEY);
 let S = Object.assign(def(), saved && typeof saved === 'object' ? saved : {});
 S.v = 3; if (S.group == null) S.group = true; if (S.sound == null) S.sound = true; if (!['dark', 'auto', 'light'].includes(S.theme)) S.theme = 'dark';
+if (!Array.isArray(S.cityOrder)) { S.cityOrder = DEPOT_ORDER.slice(); S.orderOn = false; }
 if (!Array.isArray(S.hist)) S.hist = []; if (!NAVS[S.nav]) S.nav = null;
 for (const s of S.stops) { if (!Array.isArray(s.parcels)) s.parcels = []; if (s.pending && s.lat != null) s.pending = false; }
 let memo = store.get(MEMO) || {};
@@ -1292,13 +1360,23 @@ const DEMO = {
 };
 
 // ===================== outils =====================
-const save = () => store.set(KEY, S);
+// enregistrement de la tournée ; si le téléphone refuse (mémoire pleine), on libère le cache des trajets et on prévient
+let saveWarned = false;
+function save() {
+  if (store.set(KEY, S)) return true;
+  try { localStorage.removeItem(MAT); } catch (e) {}
+  if (store.set(KEY, S)) return true;
+  if (!saveWarned) { saveWarned = true; setTimeout(() => toast('Le téléphone n’arrive plus à enregistrer : libère de l’espace, et copie ta liste (menu ⋯)', { kind: 'warn', ms: 7000 }), 50); }
+  return false;
+}
 const uid = () => Math.random().toString(36).slice(2, 10);
 const sleep = ms => new Promise(r => setTimeout(r, ms));
 const frame = () => new Promise(r => { let d = false; const f = () => { if (!d) { d = true; r(); } }; try { requestAnimationFrame(() => setTimeout(f, 16)); } catch (e) {} setTimeout(f, 120); });
 const reduced = () => { try { return matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) { return false; } };
 const isDark = () => document.documentElement.dataset.theme !== 'light';
 const norm = t => String(t || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z0-9]+/g, ' ').trim();
+const ckey = c => norm(c).replace(/\bste\b/g, 'sainte').replace(/\bst\b/g, 'saint');
+const shortCity = c => { const t = String(c || ''); return /^saint[- ]/i.test(t) ? 'St-' + (t.split(/[- ]/)[1] || '') : t.split(/[- ]/)[0]; };
 const byId = id => S.stops.find(s => s.id === id);
 const ordered = () => S.order.map(byId).filter(Boolean);
 const located = s => !!s && s.lat != null && s.lng != null;
@@ -1758,7 +1836,8 @@ function addParcel(p) {
   if (same) {
     same.parcels.push(p.parcel); same.qty = Math.max(same.qty || 1, same.parcels.length);
     if (!same.phone && p.phone) same.phone = p.phone;
-    if (!same.person && p.person) same.person = titleCase(p.person);
+    same.person = joinNames(same.person, titleCase(p.person));
+    if (same.phone && p.phone && p.phone !== same.phone && !same.phone2) same.phone2 = p.phone;
     if (info && !(same.info || '').includes(info)) same.info = [same.info, info].filter(Boolean).join(' · ');
     return { merged: same, s: same };
   }
@@ -1771,6 +1850,7 @@ function addParcel(p) {
   queueLocate(s.id);
   return { s };
 }
+function joinNames(a, b) { const L = [...new Set([...(a ? String(a).split(' / ') : []), ...(b ? [b] : [])].filter(Boolean))]; return L.slice(0, 3).join(' / ') + (L.length > 3 ? '…' : ''); }
 function titleCaseSoft(t) { const s = String(t || '').trim(); return s === s.toUpperCase() ? s.charAt(0) + s.slice(1).toLowerCase() : s; }
 const locQ = []; let locRunning = 0, locLast = 0;
 function queueLocate(id) { if (!locQ.includes(id)) locQ.push(id); pumpLocate(); }
@@ -1834,12 +1914,14 @@ async function locateStop(s) {
 }
 // deux colis à la même adresse = un seul arrêt
 function mergeDup(s) {
-  const o = S.stops.find(x => x !== s && x.status === 'todo' && s.status === 'todo' && ((s.banId && x.banId === s.banId) || mkey(x) === mkey(s)));
+  const o = S.stops.find(x => x !== s && x.status === 'todo' && s.status === 'todo' && ((s.banId && x.banId === s.banId && !s.approx && !x.approx) || mkey(x) === mkey(s)));
   if (!o) return;
   o.parcels = [...new Set([...(o.parcels || []), ...(s.parcels || [])])];
   o.qty = Math.max((o.qty || 1) + (s.qty || 1), o.parcels.length);
   if (!o.photo && s.photo) o.photo = s.photo; else if (s.photo && s.photo !== o.photo) dropPhoto(s.photo);
-  for (const f of ['person', 'phone', 'phone2']) if (!o[f] && s[f]) o[f] = s[f];
+  o.person = joinNames(o.person, s.person);
+  for (const f of ['phone', 'phone2']) if (!o[f] && s[f]) o[f] = s[f];
+  if (o.phone && s.phone && s.phone !== o.phone && !o.phone2) o.phone2 = s.phone;
   if (s.info && !(o.info || '').includes(s.info)) o.info = [o.info, s.info].filter(Boolean).join(' · ');
   S.stops = S.stops.filter(x => x !== s); S.order = S.order.filter(id => id !== s.id);
 }
@@ -2000,7 +2082,8 @@ async function fromFiles(files) {
 
 // ===================== actions sur la tournée =====================
 function addStop(x, extra = {}) {
-  const dup = x.banId && S.stops.find(s => s.banId === x.banId && s.status === 'todo');
+  const precise = !x.type || x.type === 'housenumber';
+  const dup = precise && x.banId && S.stops.find(s => s.banId === x.banId && s.status === 'todo' && !s.approx);
   if (dup) { dup.qty = (dup.qty || 1) + 1; if (extra.parcels) dup.parcels = [...new Set([...(dup.parcels || []), ...extra.parcels])]; if (extra.note && !dup.note) dup.note = extra.note; return { dup }; }
   const s = { id: uid(), label: x.label, query: extra.query || x.label, lat: x.lat, lng: x.lng, banId: x.banId || null, verify: !!extra.verify, approx: !!x.type && x.type !== 'housenumber', status: 'todo', qty: 1, parcels: extra.parcels || [], note: extra.note || '', win: extra.win || null, photo: extra.photo || null, src: extra.src || '', posSrc: 'ban' };
   const m = memoGet(s);
@@ -2011,7 +2094,7 @@ function addStop(x, extra = {}) {
 }
 function clearDemo() {
   if (!S.demo) return;
-  S = Object.assign(def(), { time: S.time, svc: S.svc, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, endMode: S.endMode === 'fixed' ? 'loop' : S.endMode });
+  S = Object.assign(def(), { time: S.time, svc: S.svc, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn, endMode: S.endMode === 'fixed' ? 'loop' : S.endMode });
   setMat(null); routeGeo = null; fitSig = '';
 }
 function addFromSearch(x) { clearDemo(); const r = addStop(x, { verify: false, src: 'search' }); S.opt = null; save(); render(); return r; }
@@ -2019,7 +2102,7 @@ function setStart(x) { clearDemo(); S.start = { label: x.label, lat: x.lat, lng:
 function setEnd(x) { S.end = { label: x.label, lat: x.lat, lng: x.lng }; S.opt = null; routeGeo = null; save(); render(); fillSettings(); toast('Arrivée enregistrée', { kind: 'ok' }); }
 function loadDemo(silent) {
   for (const s of S.stops) if (s.photo) dropPhoto(s.photo);
-  S = Object.assign(def(), { time: S.time || '08:30', svc: S.svc ?? 2, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, demo: true, demoV: DEMO_V });
+  S = Object.assign(def(), { time: S.time || '08:30', svc: S.svc ?? 2, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn, demo: true, demoV: DEMO_V });
   S.start = Object.assign({}, DEMO.start);
   for (const [label, lat, lng, note, win] of DEMO.stops) addStop({ label, lat, lng, banId: null, type: 'housenumber' }, { note: note || '', win: win || null, src: 'demo' });
   setMat(null); store.set(MAT, null); routeGeo = null; fitSig = '';
@@ -2037,7 +2120,7 @@ async function newTour() {
   const v = await ask('Nouvelle tournée', 'Tous les arrêts et leurs photos seront effacés. Ton dépôt, tes réglages et ton carnet sont gardés.', [{ label: 'Tout effacer', danger: true, value: 'ok' }]);
   if (v !== 'ok') return;
   for (const s of S.stops) if (s.photo) dropPhoto(s.photo);
-  const keep = { start: S.demo ? Object.assign({}, DEPOT) : S.start, endMode: S.endMode, end: S.end, time: S.time, svc: S.svc, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme };
+  const keep = { start: S.demo ? Object.assign({}, DEPOT) : S.start, endMode: S.endMode, end: S.end, time: S.time, svc: S.svc, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn };
   S = Object.assign(def(), keep);
   setMat(null); store.set(MAT, null); routeGeo = null; fitSig = '';
   save(); closeSheet('sh-settings'); render(); toast('Nouvelle tournée prête', { kind: 'ok' });
@@ -2127,25 +2210,122 @@ async function optimize(fromHere = false) {
   const t0 = fromHere ? minutesOfDay(Date.now()) * 60 : toMin(S.time) * 60;
   const tw = pts.map((p, i) => (i > 0 && i !== end && p.win) ? { a: p.win.a != null ? p.win.a * 60 : null, b: p.win.b != null ? p.win.b * 60 : null } : null);
   const svc = pts.map((p, i) => (i === 0 || i === end) ? 0 : svcOf(p));
-  const groups = pts.map((p, i) => (i === 0 || i === end) ? '' : norm(stCity(p)));
-  const C = S.group ? Core.cohesion(M.dur, groups, { pen: 600, free: 60 }) : M.dur;
-  const init = S.group ? Core.blockInit(C, groups, pts, Core.hav) : null;
+  const groups = pts.map((p, i) => (i === 0 || i === end) ? '' : ckey(stCity(p)));
   const n = todo.length, budgetMs = n <= 30 ? 900 : n <= 80 ? 2000 : n <= 150 ? 3000 : 4000;
-  let res;
-  try {
-    res = await Solver.run(C, end, { budgetMs, tw, svc, t0, seed: 7, init, onProgress: p => busy.set(`${fmtInt(Math.max(1, p.it) * Math.max(1, n))} combinaisons testées`, .56 + Math.min(1, p.t) * .42) });
-  } catch (e) { busy.hide(); toast('Le calcul a échoué', { kind: 'warn' }); return; }
   const endP = end === 'loop' ? origin : end === 'open' ? null : pts[end];
-  const entry = S.stops.filter(s => todo.includes(s)), optList = res.order.map(i => pts[i]);
-  const base = seqStats(origin, entry, endP), opt = seqStats(origin, optList, endP);
-  const cs = optList.filter(p => p !== S.start && p !== S.end && p.id).map(p => norm(stCity(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
-  S.opt = { src: M.src, base, opt, at: Date.now(), manual: false, tw: tw.some(Boolean), group: !!S.group, blocks, communes };
+  // tournées comparées : le plus rapide (l'appli choisit l'ordre des communes), ton ordre, et ce même ordre dans l'autre sens
+  const runs = [];
+  const Ca = S.group ? Core.cohesion(M.dur, groups, { pen: 600, free: 60 }) : M.dur;
+  runs.push({ key: 'auto', label: 'Le plus rapide', C: Ca, init: S.group ? Core.blockInit(Ca, groups, pts, Core.hav) : null });
+  const mine = cityRanks(pts, groups, S.cityOrder);
+  if (mine) {
+    const Cm = Core.orderPenalty(M.dur, mine.ranks, end), rv = cityRanks(pts, groups, (S.cityOrder || []).slice().reverse()), Cr = Core.orderPenalty(M.dur, rv.ranks, end);
+    const isDep = (S.cityOrder || []).map(ckey).join() === DEPOT_ORDER.map(ckey).join();
+    runs.push({ key: 'mine', label: isDep ? 'Ordre du dépôt' : 'Ton ordre', C: Cm, init: Core.orderInit(Cm, mine.ranks) });
+    runs.push({ key: 'rev', label: 'Sens inverse', C: Cr, init: Core.orderInit(Cr, rv.ranks) });
+  }
+  const per = runs.length > 1 ? Math.round(budgetMs * .6) : budgetMs, cands = [];
+  for (let k = 0; k < runs.length; k++) {
+    const R = runs[k];
+    let res;
+    try { res = await Solver.run(R.C, end, { budgetMs: per, tw, svc, t0, seed: 7 + k, init: R.init, onProgress: p => busy.set(`${runs.length > 1 ? `Tournée ${k + 1} sur ${runs.length} · ` : ''}${fmtInt(Math.max(1, p.it) * Math.max(1, n))} combinaisons testées`, .56 + (k + Math.min(1, p.t)) / runs.length * .42) }); }
+    catch (e) { continue; }
+    const list = res.order.map(i => pts[i]), st = seqStats(origin, list, endP);
+    cands.push({ key: R.key, label: R.label, ids: list.map(s => s.id), travel: st.travel, dist: st.dist, late: lateOf(origin, list, t0), seq: seqOf(list) });
+    if (runs.length > 1) busy.set(`Tournée ${k + 1} sur ${runs.length} calculée`, .56 + (k + 1) / runs.length * .42);
+  }
+  if (!cands.length) { busy.hide(); toast('Le calcul a échoué', { kind: 'warn' }); return; }
+  const score = c => c.travel + 10 * c.late;
+  const pick = (S.orderOn && cands.find(c => c.key === 'mine')) || cands.reduce((a, b) => (score(b) < score(a) - 30 ? b : a));
+  const entry = S.stops.filter(s => todo.includes(s)), optList = pick.ids.map(byId);
+  const base = seqStats(origin, entry, endP), opt = { travel: pick.travel, dist: pick.dist };
+  const cs = optList.filter(p => p !== S.start && p !== S.end && p.id).map(p => ckey(stCity(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
+  S.opt = { src: M.src, base, opt, at: Date.now(), manual: false, tw: tw.some(Boolean), group: !!S.group, blocks, communes, alts: cands, pick: pick.key, seq: pick.seq };
   S.order = [...doneList.map(s => s.id), ...optList.map(s => s.id), ...S.order.filter(id => !located(byId(id)))];
   routeGeo = null; save();
   const gain = base.travel - opt.travel;
   busy.set('C’est prêt', 1, gain > 90 ? '−' + dur(gain) : ''); await sleep(gain > 90 ? 700 : 260); busy.hide();
   render();
   toast(M.src === 'osrm' ? (fromHere ? 'Suite recalculée' : 'Tournée optimisée') : 'Optimisée sans réseau (estimation)', { kind: M.src === 'osrm' ? 'ok' : 'warn' });
+}
+// rangs des communes selon l'ordre choisi ; une commune absente de la liste se place juste après la plus proche
+function cityRanks(pts, groups, list) {
+  const present = [...new Set(groups.filter(Boolean))];
+  if (present.length < 2) return null;
+  const order = (list || S.cityOrder || []).map(ckey).filter((k, i, a) => present.includes(k) && a.indexOf(k) === i);
+  const cent = k => { const ps = pts.filter((p, i) => groups[i] === k); return { lat: ps.reduce((a, p) => a + p.lat, 0) / ps.length, lng: ps.reduce((a, p) => a + p.lng, 0) / ps.length }; };
+  for (const k of present) if (!order.includes(k)) {
+    if (!order.length) { order.push(k); continue; }
+    const c = cent(k); let bi = 0, bd = Infinity;
+    order.forEach((o, i) => { const d = Core.hav(c, cent(o)); if (d < bd) { bd = d; bi = i; } });
+    order.splice(bi + 1, 0, k);
+  }
+  const rank = new Map(order.map((k, i) => [k, i]));
+  return { ranks: groups.map(g => g ? rank.get(g) : null), seq: order };
+}
+// ordre qui sera suivi pour les arrêts restants (noms affichés)
+function orderPreview(list) {
+  const loc = list.filter(located); if (!loc.length) return [];
+  const pts = [S.start || DEPOT, ...loc], groups = pts.map((p, i) => i ? ckey(stCity(p)) : '');
+  const r = cityRanks(pts, groups); if (!r) return [];
+  const names = {}; loc.forEach(p => { const k = ckey(stCity(p)); if (!names[k]) names[k] = stCity(p); });
+  return r.seq.map(k => names[k] || k);
+}
+// copie de la tournée en texte (à coller dans Notes ou à envoyer) : rien n'est jamais perdu
+function listText() {
+  const loc = ordered(); let n = 0;
+  return `Tournée du ${dateLabel()} (${plural(loc.length, 'arrêt')})\n` + loc.map(s => {
+    const k = located(s) ? ++n + '. ' : '• ';
+    return k + [located(s) || s.street ? `${stStreet(s)}, ${s.cp || ''} ${stCity(s)}`.replace(/\s+/g, ' ').replace(' ,', ',') : s.label, s.person, s.phone, s.qty > 1 ? s.qty + ' colis' : '', s.note, s.info, s.status === 'done' ? 'livré' : s.status === 'fail' ? 'absent' : ''].filter(Boolean).join(' · ');
+  }).join('\n');
+}
+function copyList() {
+  const t = listText();
+  const done = ok => toast(ok ? 'Liste copiée : colle-la dans Notes' : 'Copie impossible ici', { kind: ok ? 'ok' : 'warn' });
+  try {
+    if (navigator.clipboard && navigator.clipboard.writeText) { navigator.clipboard.writeText(t).then(() => done(true), () => done(fallbackCopy(t))); return; }
+  } catch (e) {}
+  done(fallbackCopy(t));
+}
+function fallbackCopy(t) { try { const a = document.createElement('textarea'); a.value = t; a.setAttribute('readonly', ''); a.style.position = 'fixed'; a.style.opacity = '0'; document.body.appendChild(a); a.select(); const ok = document.execCommand('copy'); a.remove(); return ok; } catch (e) { return false; } }
+// feuille « ordre des communes »
+let orderDraft = null, orderModeDraft = true;
+function openOrder() {
+  const todo = ordered().filter(s => located(s) && s.status === 'todo');
+  const present = [...new Set(todo.map(s => ckey(stCity(s))))], names = {};
+  todo.forEach(s => { const k = ckey(stCity(s)); if (!names[k]) names[k] = stCity(s); });
+  const list = (S.cityOrder || []).slice();
+  for (const k of present) if (!list.some(c => ckey(c) === k)) list.push(names[k]);
+  orderDraft = list; orderModeDraft = !!S.orderOn; fillOrder(); openSheet('sh-order');
+}
+function fillOrder() {
+  const todo = ordered().filter(s => located(s) && s.status === 'todo'), cnt = {};
+  todo.forEach(s => { const k = ckey(stCity(s)); cnt[k] = (cnt[k] || 0) + 1; });
+  segSet('#or-mode', orderModeDraft ? 'fixed' : 'auto');
+  $('#or-hint').textContent = orderModeDraft ? 'La tournée suit toujours cet ordre. Dans chaque commune, l’appli optimise l’ordre des rues et le passage d’une commune à l’autre.' : 'À chaque optimisation, l’appli compare le plus rapide, cet ordre et le sens inverse sur les vraies routes, et garde le plus rapide.';
+  $('#or-list').innerHTML = orderDraft.map((c, i) => { const n = cnt[ckey(c)] || 0; return `<li class="row orow${n ? '' : ' off'}" data-i="${i}"><span class="num">${i + 1}</span><span class="rt"><b>${esc(c)}</b><span>${n ? plural(n, 'arrêt') + ' aujourd’hui' : 'rien aujourd’hui'}</span></span><span class="omv"><button type="button" data-or="up" aria-label="Monter ${esc(c)}"${i ? '' : ' disabled'}>${ico('up')}</button><button type="button" data-or="down" aria-label="Descendre ${esc(c)}"${i < orderDraft.length - 1 ? '' : ' disabled'}>${ico('down')}</button></span></li>`; }).join('');
+}
+function saveOrder() {
+  const changed = JSON.stringify(orderDraft) !== JSON.stringify(S.cityOrder) || orderModeDraft !== !!S.orderOn;
+  S.cityOrder = orderDraft.slice(); S.orderOn = orderModeDraft;
+  if (changed && S.opt) S.opt = null;
+  save(); closeSheet('sh-order'); fillSettings(); render();
+  if (changed) toast('Enregistré : optimise pour l’appliquer', { kind: 'ok' });
+}
+// communes dans l'ordre de passage (noms affichés)
+function seqOf(list) { const out = []; for (const p of list) { const c = stCity(p); if (c && (!out.length || ckey(out[out.length - 1]) !== ckey(c))) out.push(c); } return out; }
+// minutes de retard sur les créneaux pour un ordre donné
+function lateOf(origin, list, t0) { let t = t0, prev = origin, late = 0; for (const s of list) { t += leg(prev, s)[0]; if (s.win && s.win.b != null && t > s.win.b * 60) late += t - s.win.b * 60; t += svcOf(s); prev = s; } return late; }
+// prendre une des tournées comparées
+function applyAlt(key) {
+  const o = S.opt; if (!o || !o.alts || o.manual) return;
+  const a = o.alts.find(x => x.key === key); if (!a || o.pick === key) return;
+  const todoIds = new Set(S.stops.filter(s => s.status === 'todo' && located(s)).map(s => s.id));
+  const ids = a.ids.filter(id => todoIds.has(id)); if (ids.length !== todoIds.size) { toast('La tournée a changé : optimise à nouveau', { kind: 'warn' }); return; }
+  const done = S.order.filter(id => { const x = byId(id); return x && located(x) && x.status !== 'todo'; });
+  S.order = [...done, ...ids, ...S.order.filter(id => !located(byId(id)))];
+  o.pick = key; o.opt = { travel: a.travel, dist: a.dist }; o.seq = a.seq; routeGeo = null; save(); render(); haptic();
+  toast(a.label + ' : ' + a.seq.map(shortCity).join(' → '), { kind: 'ok' });
 }
 function pushHist() { S.hist.push({ order: S.order.slice(), st: S.stops.map(s => [s.id, s.status, s.doneAt || 0]) }); if (S.hist.length > 30) S.hist.shift(); }
 const curStop = () => ordered().find(s => located(s) && s.status === 'todo');
@@ -2324,6 +2504,7 @@ function fillSettings() {
   segSet('#se-end', S.endMode); $('#se-end-row').hidden = S.endMode !== 'fixed';
   $('#se-endaddr').textContent = S.end ? S.end.label : 'Choisir l’adresse';
   $('#se-time').value = S.time; $('#se-svc').textContent = S.svc + ' min';
+  $('#se-order').textContent = (S.orderOn ? 'Toujours : ' : 'Comparé : ') + (S.cityOrder || []).map(shortCity).join(' → ');
   segSet('#se-nav', S.nav || ''); $('#se-group').checked = !!S.group; $('#se-sound').checked = !!S.sound; segSet('#se-theme', S.theme);
 }
 function openMemo(k) {
@@ -2334,7 +2515,8 @@ function openMemo(k) {
 }
 
 // ===================== affichage =====================
-function render() { computeFar(); renderPrep(); renderGo(); renderBook(); if (view === 'map') renderMap(); renderBadge(); }
+function safe(f, name) { try { f(); } catch (e) { console.warn('ImApp', name, e); if (!safe.t || Date.now() - safe.t > 8000) { safe.t = Date.now(); toast('Petit souci d’affichage, tes données sont gardées', { kind: 'warn' }); } } }
+function render() { safe(computeFar, 'far'); safe(renderPrep, 'prep'); safe(renderGo, 'go'); safe(renderBook, 'book'); if (view === 'map') safe(renderMap, 'map'); safe(renderBadge, 'badge'); }
 function renderNet() { $('#h-off').innerHTML = net === false ? '<span class="offpill">Hors ligne</span>' : ''; }
 function rowHTML(s, num, sc, next) {
   const ok = located(s), eta = sc && ok && s.status === 'todo' ? sc.eta[s.id] : null, far = FAR.has(s.id);
@@ -2365,11 +2547,13 @@ ${doneN ? `<div class="prog"><i style="width:${Math.round(doneN / Math.max(1, lo
   }
   $('#hero').innerHTML = hero;
   $('.qwrap').hidden = !all.length && !$('#q').value;
+  const presentC = [...new Set(todo.map(s => ckey(stCity(s))))];
   let cta = '';
-  if (todo.length >= 2 && (!S.opt || S.opt.manual)) cta = `<button class="cta" data-act="opt"><span class="ci">${ico('bolt')}</span><span class="ct"><b>Optimiser la tournée</b><span>${S.opt && S.opt.manual ? 'Ordre retouché : recalcule' : 'Vrais temps de route' + (S.group ? ', commune par commune' : '')}</span></span>${ico('chev')}</button>`;
+  if (todo.length >= 2 && (!S.opt || S.opt.manual)) cta = `<button class="cta" data-act="opt"><span class="ci">${ico('bolt')}</span><span class="ct"><b>Optimiser la tournée</b><span>${S.opt && S.opt.manual ? 'Ordre retouché : recalcule' : presentC.length > 1 ? 'Compare 3 tournées sur les vraies routes' : 'Vrais temps de route'}</span></span>${ico('chev')}</button>`;
   else if (S.opt && !S.opt.manual && todo.length) {
     const dt = S.opt.base && S.opt.opt ? S.opt.base.travel - S.opt.opt.travel : 0, dd = S.opt.base && S.opt.opt ? S.opt.base.dist - S.opt.opt.dist : 0;
-    cta = `<div class="done-card"><span class="di">${ico('check')}</span><div><b>${dt > 90 ? `−${dur(dt)} et −${km(dd)}` : 'Tournée optimisée'}</b><span>${S.opt.blocks && S.opt.blocks === S.opt.communes && S.opt.communes > 1 ? `${S.opt.communes} communes, chacune d’un seul coup, sans aller-retour` : dt > 90 ? 'par rapport à l’ordre de départ' : S.opt.tw ? 'Ordre choisi pour tenir les créneaux' : 'Déjà dans le meilleur ordre'}${S.opt.src === 'osrm' ? '' : ' · estimé sans réseau'}</span></div><button class="link" data-act="opt">Refaire</button></div>
+    cta = `<div class="done-card"><span class="di">${ico('check')}</span><div><b>${dt > 90 ? `−${dur(dt)} et −${km(dd)}` : 'Tournée optimisée'}</b><span>${S.opt.alts && S.opt.alts.length > 1 && S.opt.seq ? `${esc(S.opt.seq.map(shortCity).join(' → '))}` : S.opt.blocks && S.opt.blocks === S.opt.communes && S.opt.communes > 1 ? `${S.opt.communes} communes, chacune d’un seul coup, sans aller-retour` : dt > 90 ? 'par rapport à l’ordre de départ' : S.opt.tw ? 'Ordre choisi pour tenir les créneaux' : 'Déjà dans le meilleur ordre'}${S.opt.src === 'osrm' ? '' : ' · estimé sans réseau'}</span></div><button class="link" data-act="opt">Refaire</button></div>
+${S.opt.alts && S.opt.alts.length > 1 ? cmpHTML(S.opt) : ''}
 <button class="cta go" data-act="start"><span class="ci">${ico('nav')}</span><span class="ct"><b>${doneN ? 'Reprendre la livraison' : 'Démarrer la livraison'}</b><span>${plural(todo.length, 'arrêt restant', 'arrêts restants')}</span></span>${ico('chev')}</button>`;
   }
   $('#cta').innerHTML = cta;
@@ -2395,6 +2579,13 @@ ${doneN ? `<div class="prog"><i style="width:${Math.round(doneN / Math.max(1, lo
   $('#list').innerHTML = html;
   $('#foot').hidden = !all.length;
   loadThumbs($('#list'));
+}
+function cmpHTML(o) {
+  const best = Math.min(...o.alts.map(a => a.travel + 10 * (a.late || 0)));
+  return `<div class="cmp"><p class="cmp-h">${o.alts.length} tournées comparées ${o.src === 'osrm' ? 'sur les vraies routes' : '(estimation sans réseau)'}</p>${o.alts.map(a => {
+    const d = a.travel + 10 * (a.late || 0) - best, on = a.key === o.pick;
+    return `<button class="cmp-r${on ? ' on' : ''}" data-alt="${a.key}" aria-pressed="${on}"><span class="cmp-dot">${on ? ico('check') : ''}</span><span class="cmp-t"><b>${esc(a.label)}</b><span>${esc(a.seq.map(shortCity).join(' → '))}</span></span><span class="cmp-v">${d < 60 ? (on ? 'choisi' : 'pareil') : '+' + dur(d)}${a.late > 60 ? '<small>créneau raté</small>' : ''}</span></button>`;
+  }).join('')}<button class="link" data-act="order" style="justify-self:start">Modifier ton ordre des communes</button></div>`;
 }
 function renderBadge() { const left = S.stops.filter(s => located(s) && s.status === 'todo').length, b = $('#go-bdg'); b.hidden = !left; b.textContent = left > 99 ? '99+' : left; }
 function goHead(done, total, end) {
@@ -2556,13 +2747,15 @@ function doAct(a) {
   if (a === 'opt') return optimize(false);
   if (a === 'start') return show('go');
   if (a === 'settings') return openSettings();
+  if (a === 'order') return openOrder();
   if (a === 'new') return newTour();
   if (a === 'menu') return ask('Plus d’actions', null, [
     { label: 'Coller une liste d’adresses', value: 'paste' },
     { label: 'Importer des photos d’étiquettes', value: 'lib', now: () => { const f = $('#f-lib'); f.value = ''; f.click(); } },
+    { label: 'Copier la liste des adresses', value: 'copy', now: copyList },
     { label: 'Tournée d’exemple', value: 'demo' },
     { label: 'Nouvelle tournée', value: 'new', danger: true }
-  ]).then(v => { if (v && v !== 'lib') doAct(v); });
+  ]).then(v => { if (v && v !== 'lib' && v !== 'copy') doAct(v); });
   if (a === 'verify') { const s = ordered().find(x => x.status === 'todo' && !x.pending && (!located(x) || x.verify)); if (s) openStop(s.id); }
   if (a === 'far') { const s = ordered().find(x => FAR.has(x.id)); if (s) openStop(s.id); }
 }
@@ -2571,6 +2764,7 @@ document.addEventListener('click', e => {
   if (!t.closest('.qwrap')) closeDrop();
   const cl = t.closest('[data-close]'); if (cl) { closeSheet(cl.closest('.sheet').id); return; }
   const nv = t.closest('[data-nav]'); if (nv) { S.nav = nv.dataset.nav; save(); setTimeout(() => { render(); if (editId) fillStop(); }, 600); return; }
+  const alt = t.closest('[data-alt]'); if (alt) { applyAlt(alt.dataset.alt); return; }
   const act = t.closest('[data-act]'); if (act) { doAct(act.dataset.act); return; }
   const st = t.closest('[data-st]'); if (st) { stAct(st.dataset.st); return; }
   const g = t.closest('[data-g]'); if (g) { if (!g.disabled) goAction(g.dataset.g); return; }
@@ -2615,6 +2809,12 @@ setupSearch(q, $('#q-res'), x => {
 setupSearch($('#st-fix'), $('#st-fix-res'), x => { fixPick = x; $('#st-street').textContent = streetOf(x.label); $('#st-city').textContent = cityOf(x.label) + ' · touche OK pour garder'; $('#st-warn').hidden = true; }, true);
 $('#pa-t').addEventListener('input', () => { const n = $('#pa-t').value.split(/\r?\n/).map(Core.parseLine).filter(Boolean).length; $('#pa-go').textContent = n ? `Ajouter ${plural(n, 'adresse')}` : 'Ajouter'; });
 $('#pa-go').addEventListener('click', importList);
+$('#or-mode').addEventListener('click', e => { const b = e.target.closest('[data-v]'); if (!b) return; orderModeDraft = b.dataset.v === 'fixed'; fillOrder(); });
+$('#or-list').addEventListener('click', e => { const b = e.target.closest('[data-or]'); if (!b || b.disabled) return; const i = +b.closest('[data-i]').dataset.i, j = b.dataset.or === 'up' ? i - 1 : i + 1; if (j < 0 || j >= orderDraft.length) return; [orderDraft[i], orderDraft[j]] = [orderDraft[j], orderDraft[i]]; haptic(); fillOrder(); });
+$('#or-rev').addEventListener('click', () => { orderDraft.reverse(); haptic(); fillOrder(); });
+$('#or-dep').addEventListener('click', () => { const extra = orderDraft.filter(c => !DEPOT_ORDER.some(d => ckey(d) === ckey(c))); orderDraft = DEPOT_ORDER.concat(extra); fillOrder(); });
+$('#or-ok').addEventListener('click', saveOrder);
+$('#se-order-b').addEventListener('click', openOrder);
 // carte : placement du repère
 $('#pick-ok').addEventListener('click', () => endPick(true));
 $('#pick-x').addEventListener('click', () => { const id = pickFor; endPick(false); if (id) openStop(id); });
