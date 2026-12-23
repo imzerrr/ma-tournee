@@ -414,6 +414,7 @@ html[data-theme=light] .ab{color:#5b4bff}
 .sc-last.warn .li{background:rgba(255,176,32,.18);color:#ffb020}
 .sc-last.err .li{background:rgba(255,77,97,.18);color:#ff6b7c}
 .sc-last.wait .li{background:rgba(124,108,255,.2);color:#b9adff}
+.sc-last.stop .li{background:linear-gradient(120deg,#9b6bff,#2e8bff);color:#fff;font:800 22px/1 var(--round)}
 .sc-last div{flex:1;display:grid;min-width:0}
 .sc-last b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .sc-last span{font-size:13px;opacity:.8;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -1380,6 +1381,22 @@ const shortCity = c => { const t = String(c || ''); return /^saint[- ]/i.test(t)
 const byId = id => S.stops.find(s => s.id === id);
 const ordered = () => S.order.map(byId).filter(Boolean);
 const located = s => !!s && s.lat != null && s.lng != null;
+// numéros écrits au marqueur sur les colis : figés au 1er rescan, ils ne changent plus, même si l'ordre change
+function tagCtx() { const used = new Set(); for (const x of S.stops) if (x.tag) for (const p of String(x.tag).split('/')) used.add(p); return { on: used.size > 0, used }; }
+const shownNum = (s, pos, T) => !T.on ? pos : s.tag || '•';
+function tagFor(s, loc, T) {
+  const k = loc.indexOf(s); if (k < 0) return null;
+  let t = String(k + 1);
+  if (T.used.has(t)) { // colis arrivé après coup : rangé juste après le colis numéroté qui le précède (12 → 12b)
+    let base = '';
+    for (let i = k - 1; i >= 0; i--) if (loc[i].tag) { base = String(parseInt(loc[i].tag, 10) || ''); break; }
+    t = null;
+    for (const c of base ? 'bcdefghijklmnopqrstuvwxyz' : 'ABCDEFGHIJKLMNOPQRSTUVWXYZ') if (!T.used.has(base + c)) { t = base + c; break; }
+    if (!t) t = String(Math.max(0, ...[...T.used].map(v => parseInt(v, 10) || 0)) + 1);
+  }
+  s.tag = t; T.used.add(t); T.on = true; return t;
+}
+function freezeTags() { const loc = ordered().filter(located), T = tagCtx(); let n = 0; for (const x of loc) if (!x.tag && tagFor(x, loc, T)) n++; return n; }
 const pkey = p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5);
 const svcOf = s => (Number(S.svc) || 0) * 60 + 30 * ((s.qty || 1) - 1);
 const toMin = t => { const [h, m] = String(t || '08:30').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
@@ -1923,6 +1940,7 @@ function mergeDup(s) {
   for (const f of ['phone', 'phone2']) if (!o[f] && s[f]) o[f] = s[f];
   if (o.phone && s.phone && s.phone !== o.phone && !o.phone2) o.phone2 = s.phone;
   if (s.info && !(o.info || '').includes(s.info)) o.info = [o.info, s.info].filter(Boolean).join(' · ');
+  if (s.tag && s.tag !== o.tag) o.tag = o.tag ? o.tag + '/' + s.tag : s.tag;
   S.stops = S.stops.filter(x => x !== s); S.order = S.order.filter(id => id !== s.id);
 }
 let renderT = 0;
@@ -1934,7 +1952,8 @@ async function openScanner() {
   if (Scan.on) return;
   unlockAudio();
   Scan.on = true; Scan.count = 0; Scan.seen = new Map(); Scan.c128 = null; Scan.hitT = Date.now(); Scan.hinted = false;
-  $('#sc-count').textContent = '0'; $('#sc-last').hidden = true; setHint();
+  $('#sc-count').textContent = '0'; $('#sc-last').hidden = true;
+  if (S.opt && S.stops.some(s => s.status === 'todo' && located(s))) setHint('Tournée optimisée : scanne un colis', 'Son numéro s’affiche : écris-le dessus'); else setHint();
   const sc = $('#scanner'); sc.hidden = false; void sc.offsetWidth; sc.classList.add('open');
   $('#sc-status').innerHTML = '<i class="spin"></i>Préparation du lecteur…';
   const camP = startCam();
@@ -1993,7 +2012,7 @@ function frameFx(kind) {
 function showLast(o) {
   const el = $('#sc-last'); el.hidden = false; el.className = 'sc-last ' + (o.kind || 'ok'); el.dataset.id = o.id || '';
   const icn = { ok: 'check', dup: 'warn', warn: 'warn', err: 'x', wait: 'search' }[o.kind || 'ok'];
-  el.innerHTML = `<span class="li">${o.kind === 'wait' ? '<i class="spin"></i>' : ico(icn)}</span><div><b>${esc(o.title)}</b><span>${esc(o.sub || '')}</span></div>${o.photo ? `<img data-photo="${esc(o.photo)}" alt="">` : ''}`;
+  el.innerHTML = `<span class="li"${o.num && String(o.num).length > 3 ? ' style="font-size:15px"' : ''}>${o.kind === 'wait' ? '<i class="spin"></i>' : o.num ? esc(o.num) : ico(icn)}</span><div><b>${esc(o.title)}</b><span>${esc(o.sub || '')}</span></div>${o.photo ? `<img data-photo="${esc(o.photo)}" alt="">` : ''}`;
   el.style.animation = 'none'; void el.offsetWidth; el.style.animation = '';
   loadThumbs(el);
 }
@@ -2008,6 +2027,17 @@ function onParcel(p, src, photoBlob) {
   Scan.seen.set(p.parcel, now); Scan.hits = (Scan.hits || 0) + 1;
   const r = addParcel(p);
   if (r.dup) {
+    // tournée optimisée : le colis déjà scanné affiche son numéro (à écrire dessus pour charger le camion dans l'ordre)
+    const d = r.dup;
+    if (d.status === 'todo' && located(d) && (d.tag || S.opt)) {
+      if (!d.tag) { freezeTags(); save(); renderSoon(); }
+      const t = d.tag;
+      if (t) {
+        frameFx('hit'); beep('hit'); haptic();
+        showLast({ kind: 'stop', num: t, title: `N° ${t} · ${stStreet(d)}`, sub: [stCity(d), d.person, d.qty > 1 ? d.qty + ' colis' : ''].filter(Boolean).join(' · '), id: d.id });
+        return r;
+      }
+    }
     frameFx('dup'); beep('dup'); haptic(2);
     showLast({ kind: 'dup', title: 'Déjà scanné', sub: `${stStreet(r.dup)} · colis …${p.parcel.slice(-4)}`, id: r.dup.id });
     return r;
@@ -2190,6 +2220,16 @@ async function optimize(fromHere = false) {
   }
   const todo = ordered().filter(s => located(s) && s.status === 'todo');
   if (todo.length < 2) { toast(todo.length ? 'Il ne reste qu’un arrêt' : 'Ajoute au moins 2 arrêts'); return; }
+  // colis déjà numérotés et chargés : on garde leur ordre, les nouveaux se glissent au meilleur endroit
+  let keep = false;
+  const fresh = todo.filter(s => !s.tag);
+  if (!fromHere && fresh.length < todo.length && tagCtx().on) {
+    const v = await ask('Tes colis sont déjà numérotés', fresh.length
+      ? `${plural(fresh.length, 'nouveau colis', 'nouveaux colis')} : l’appli le${fresh.length > 1 ? 's' : ''} place au meilleur endroit, sans toucher à l’ordre de ton camion.`
+      : 'Tout recalculer change l’ordre de livraison. Les numéros écrits sur les colis restent les mêmes.',
+      [{ label: fresh.length ? 'Garder mon ordre et placer les nouveaux' : 'Garder mon ordre', value: 'keep' }, { label: 'Tout recalculer', value: 'all' }]);
+    if (v === 'keep') keep = true; else if (v !== 'all') return;
+  }
   const doneList = ordered().filter(s => located(s) && s.status !== 'todo');
   let origin = S.start;
   if (fromHere) {
@@ -2205,6 +2245,27 @@ async function optimize(fromHere = false) {
   try { M = await roadMatrix(pts, p => busy.set(`Temps de route réels… ${Math.round(p * 100)} %`, .04 + p * .5)); }
   catch (e) { M = Core.estimate(pts); M.src = 'est'; }
   cacheMatrix(pts, M);
+  if (keep) {
+    const ix = new Map(pts.map((p, i) => [p, i])), D = M.dur, seq = todo.filter(s => s.tag), endI = end === 'loop' ? 0 : end === 'open' ? -1 : end;
+    for (const x of fresh) {
+      const xi = ix.get(x); let best = seq.length, bc = Infinity;
+      for (let j = 0; j <= seq.length; j++) {
+        const a = j ? ix.get(seq[j - 1]) : 0, b = j < seq.length ? ix.get(seq[j]) : endI;
+        const c = D[a][xi] + (b >= 0 ? D[xi][b] - D[a][b] : 0);
+        if (c < bc) { bc = c; best = j; }
+      }
+      seq.splice(best, 0, x);
+    }
+    const endK = end === 'loop' ? origin : end === 'open' ? null : pts[end], st = seqStats(origin, seq, endK), opt = { travel: st.travel, dist: st.dist };
+    const cs = seq.map(p => ckey(stCity(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
+    S.opt = { src: M.src, base: opt, opt, at: Date.now(), manual: false, tw: false, group: !!S.group, blocks, communes, alts: null, pick: 'keep', seq: seqOf(seq), kept: fresh.length };
+    S.order = [...doneList.map(s => s.id), ...seq.map(s => s.id), ...S.order.filter(id => !located(byId(id)))];
+    freezeTags(); routeGeo = null; save();
+    busy.set('C’est prêt', 1, ''); await sleep(260); busy.hide();
+    render();
+    toast(fresh.length ? plural(fresh.length, 'nouveau colis placé', 'nouveaux colis placés') + ' · ordre du camion gardé' : 'Ordre du camion gardé', { kind: 'ok' });
+    return;
+  }
   busy.set('Recherche du meilleur ordre…', .56);
   await frame();
   const t0 = fromHere ? minutesOfDay(Date.now()) * 60 : toMin(S.time) * 60;
@@ -2242,6 +2303,7 @@ async function optimize(fromHere = false) {
   const cs = optList.filter(p => p !== S.start && p !== S.end && p.id).map(p => ckey(stCity(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
   S.opt = { src: M.src, base, opt, at: Date.now(), manual: false, tw: tw.some(Boolean), group: !!S.group, blocks, communes, alts: cands, pick: pick.key, seq: pick.seq };
   S.order = [...doneList.map(s => s.id), ...optList.map(s => s.id), ...S.order.filter(id => !located(byId(id)))];
+  if (tagCtx().on) freezeTags(); // colis ajoutés après la numérotation : ils reçoivent leur numéro (12b…)
   routeGeo = null; save();
   const gain = base.travel - opt.travel;
   busy.set('C’est prêt', 1, gain > 90 ? '−' + dur(gain) : ''); await sleep(gain > 90 ? 700 : 260); busy.hide();
@@ -2273,9 +2335,9 @@ function orderPreview(list) {
 }
 // copie de la tournée en texte (à coller dans Notes ou à envoyer) : rien n'est jamais perdu
 function listText() {
-  const loc = ordered(); let n = 0;
+  const loc = ordered(), T = tagCtx(); let n = 0;
   return `Tournée du ${dateLabel()} (${plural(loc.length, 'arrêt')})\n` + loc.map(s => {
-    const k = located(s) ? ++n + '. ' : '• ';
+    const k = located(s) ? shownNum(s, ++n, T) + '. ' : '• ';
     return k + [located(s) || s.street ? `${stStreet(s)}, ${s.cp || ''} ${stCity(s)}`.replace(/\s+/g, ' ').replace(' ,', ',') : s.label, s.person, s.phone, s.qty > 1 ? s.qty + ' colis' : '', s.note, s.info, s.status === 'done' ? 'livré' : s.status === 'fail' ? 'absent' : ''].filter(Boolean).join(' · ');
   }).join('\n');
 }
@@ -2324,6 +2386,7 @@ function applyAlt(key) {
   const ids = a.ids.filter(id => todoIds.has(id)); if (ids.length !== todoIds.size) { toast('La tournée a changé : optimise à nouveau', { kind: 'warn' }); return; }
   const done = S.order.filter(id => { const x = byId(id); return x && located(x) && x.status !== 'todo'; });
   S.order = [...done, ...ids, ...S.order.filter(id => !located(byId(id)))];
+  if (tagCtx().on) freezeTags();
   o.pick = key; o.opt = { travel: a.travel, dist: a.dist }; o.seq = a.seq; routeGeo = null; save(); render(); haptic();
   toast(a.label + ' : ' + a.seq.map(shortCity).join(' → '), { kind: 'ok' });
 }
@@ -2518,6 +2581,7 @@ function openMemo(k) {
 function safe(f, name) { try { f(); } catch (e) { console.warn('ImApp', name, e); if (!safe.t || Date.now() - safe.t > 8000) { safe.t = Date.now(); toast('Petit souci d’affichage, tes données sont gardées', { kind: 'warn' }); } } }
 function render() { safe(computeFar, 'far'); safe(renderPrep, 'prep'); safe(renderGo, 'go'); safe(renderBook, 'book'); if (view === 'map') safe(renderMap, 'map'); safe(renderBadge, 'badge'); }
 function renderNet() { $('#h-off').innerHTML = net === false ? '<span class="offpill">Hors ligne</span>' : ''; }
+let TAGS = { on: false, used: new Set() };
 function rowHTML(s, num, sc, next) {
   const ok = located(s), eta = sc && ok && s.status === 'todo' ? sc.eta[s.id] : null, far = FAR.has(s.id);
   const bad = eta != null && s.win && ((s.win.b != null && eta > s.win.b) || (s.win.a != null && eta < s.win.a));
@@ -2526,9 +2590,10 @@ function rowHTML(s, num, sc, next) {
   const right = s.status === 'done' ? `<span class="stt ok">${s.doneAt ? clock(minutesOfDay(s.doneAt)) : 'Livré'}</span>` : s.status === 'fail' ? '<span class="stt ko">Absent</span>' : eta != null ? `<b class="eta${bad ? ' bad' : ''}">${clock(eta)}</b>` : '';
   const flag = s.status !== 'todo' ? '' : s.pending ? '<span class="pill acc">Localisation…</span>' : !ok ? '<span class="pill bad">À placer</span>' : far ? '<span class="pill bad">Loin</span>' : s.verify ? '<span class="pill warn">À vérifier</span>' : bad ? '<span class="pill warn">Créneau</span>' : s.approx ? '<span class="pill">≈ rue</span>' : '';
   const title = ok || s.street ? stStreet(s) : (s.label || 'Adresse inconnue');
-  return `<li class="row ${s.status}${ok ? '' : ' lost'}${next ? ' next' : ''}" data-id="${esc(s.id)}"><span class="num">${s.status === 'done' ? '✓' : ok ? num : s.pending ? '…' : '?'}</span>${s.photo ? `<img class="thumb" data-photo="${esc(s.photo)}" alt="">` : ''}<span class="rt"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="rm">${right}${flag}</span></li>`;
+  return `<li class="row ${s.status}${ok ? '' : ' lost'}${next ? ' next' : ''}" data-id="${esc(s.id)}"><span class="num">${s.status === 'done' ? '✓' : ok ? esc(shownNum(s, num, TAGS)) : s.pending ? '…' : '?'}</span>${s.photo ? `<img class="thumb" data-photo="${esc(s.photo)}" alt="">` : ''}<span class="rt"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="rm">${right}${flag}</span></li>`;
 }
 function renderPrep() {
+  TAGS = tagCtx();
   const all = ordered(), loc = all.filter(located), todo = loc.filter(s => s.status === 'todo'), sc = schedule();
   $('#h-date').textContent = dateLabel();
   renderNet();
@@ -2552,7 +2617,7 @@ ${doneN ? `<div class="prog"><i style="width:${Math.round(doneN / Math.max(1, lo
   if (todo.length >= 2 && (!S.opt || S.opt.manual)) cta = `<button class="cta" data-act="opt"><span class="ci">${ico('bolt')}</span><span class="ct"><b>Optimiser la tournée</b><span>${S.opt && S.opt.manual ? 'Ordre retouché : recalcule' : presentC.length > 1 ? 'Compare 3 tournées sur les vraies routes' : 'Vrais temps de route'}</span></span>${ico('chev')}</button>`;
   else if (S.opt && !S.opt.manual && todo.length) {
     const dt = S.opt.base && S.opt.opt ? S.opt.base.travel - S.opt.opt.travel : 0, dd = S.opt.base && S.opt.opt ? S.opt.base.dist - S.opt.opt.dist : 0;
-    cta = `<div class="done-card"><span class="di">${ico('check')}</span><div><b>${dt > 90 ? `−${dur(dt)} et −${km(dd)}` : 'Tournée optimisée'}</b><span>${S.opt.alts && S.opt.alts.length > 1 && S.opt.seq ? `${esc(S.opt.seq.map(shortCity).join(' → '))}` : S.opt.blocks && S.opt.blocks === S.opt.communes && S.opt.communes > 1 ? `${S.opt.communes} communes, chacune d’un seul coup, sans aller-retour` : dt > 90 ? 'par rapport à l’ordre de départ' : S.opt.tw ? 'Ordre choisi pour tenir les créneaux' : 'Déjà dans le meilleur ordre'}${S.opt.src === 'osrm' ? '' : ' · estimé sans réseau'}</span></div><button class="link" data-act="opt">Refaire</button></div>
+    cta = `<div class="done-card"><span class="di">${ico('check')}</span><div><b>${dt > 90 ? `−${dur(dt)} et −${km(dd)}` : 'Tournée optimisée'}</b><span>${S.opt.kept != null ? (S.opt.kept ? `Ordre du camion gardé, ${plural(S.opt.kept, 'nouveau colis placé', 'nouveaux colis placés')} au mieux` : 'Ordre du camion gardé') : S.opt.alts && S.opt.alts.length > 1 && S.opt.seq ? `${esc(S.opt.seq.map(shortCity).join(' → '))}` : S.opt.blocks && S.opt.blocks === S.opt.communes && S.opt.communes > 1 ? `${S.opt.communes} communes, chacune d’un seul coup, sans aller-retour` : dt > 90 ? 'par rapport à l’ordre de départ' : S.opt.tw ? 'Ordre choisi pour tenir les créneaux' : 'Déjà dans le meilleur ordre'}${S.opt.src === 'osrm' ? '' : ' · estimé sans réseau'}</span></div><button class="link" data-act="opt">Refaire</button></div>
 ${S.opt.alts && S.opt.alts.length > 1 ? cmpHTML(S.opt) : ''}
 <button class="cta go" data-act="start"><span class="ci">${ico('nav')}</span><span class="ct"><b>${doneN ? 'Reprendre la livraison' : 'Démarrer la livraison'}</b><span>${plural(todo.length, 'arrêt restant', 'arrêts restants')}</span></span>${ico('chev')}</button>`;
   }
@@ -2593,6 +2658,7 @@ function goHead(done, total, end) {
   return `<header class="top"><div class="gohead"><div><h1 class="h1">Livraison</h1><p class="sub">${total ? `${done} sur ${total} · ${plural(total - done, 'restant')}` : 'Aucun arrêt'}${end != null && total > done ? ` · fin vers ${clock(end)}` : ''}</p></div>${total ? `<svg class="ring" viewBox="0 0 72 72" aria-label="${Math.round(p * 100)} % fait"><circle cx="36" cy="36" r="30" class="r0"/><circle cx="36" cy="36" r="30" class="r1" style="stroke-dasharray:${C.toFixed(1)};stroke-dashoffset:${(C * (1 - p)).toFixed(1)}"/><text x="36" y="41.5" text-anchor="middle">${Math.round(p * 100)}%</text></svg>` : ''}</div></header>`;
 }
 function renderGo() {
+  TAGS = tagCtx();
   const el = $('#go'), loc = ordered().filter(located);
   if (!loc.length) { el.innerHTML = goHead(0, 0, null) + `<div class="wrap"><div class="empty"><img src="icon-192.png" alt=""><h2>Rien à livrer</h2><p>Scanne tes colis ou ajoute des adresses dans l’onglet Tournée, puis reviens ici.</p><button class="btn primary" data-act="scan">${ico('scan')}Scanner mes colis</button></div></div>`; return; }
   const done = loc.filter(s => s.status !== 'todo').length, cur = loc.find(s => s.status === 'todo'), live = liveEta();
@@ -2607,7 +2673,7 @@ function renderGo() {
   const nexts = loc.filter(s => s.status === 'todo' && s !== cur).slice(0, 5);
   el.innerHTML = goHead(done, loc.length, live.end) + `<div class="wrap">
 <article class="cur">${cur.photo ? `<button class="cur-photo" data-g="photo-view" aria-label="Agrandir la photo du colis"><img data-photo="${esc(cur.photo)}" alt="Photo du colis"><span class="zoom">${ico('expand')}</span></button>` : ''}
-<div class="cur-b"><div class="cur-tags"><span class="num lg">${pos}</span><span class="cur-city">${esc(stCity(cur))}</span>${cur.win ? `<span class="pill${bad ? ' warn' : ''}">${esc(Core.winText(cur.win))}</span>` : ''}${cur.qty > 1 ? `<span class="pill acc">${cur.qty} colis</span>` : ''}${cur.verify ? '<span class="pill warn">À vérifier</span>' : ''}${cur.approx ? '<span class="pill">≈ rue</span>' : ''}</div>
+<div class="cur-b"><div class="cur-tags"><span class="num lg">${esc(shownNum(cur, pos, TAGS))}</span><span class="cur-city">${esc(stCity(cur))}</span>${cur.win ? `<span class="pill${bad ? ' warn' : ''}">${esc(Core.winText(cur.win))}</span>` : ''}${cur.qty > 1 ? `<span class="pill acc">${cur.qty} colis</span>` : ''}${cur.verify ? '<span class="pill warn">À vérifier</span>' : ''}${cur.approx ? '<span class="pill">≈ rue</span>' : ''}</div>
 <h2 class="cur-street">${esc(stStreet(cur))}</h2>
 ${whoHTML(cur)}
 ${cur.info ? `<p class="cur-info">${ico('info')}<span>${esc(cur.info)}</span></p>` : ''}
@@ -2657,14 +2723,14 @@ function renderMap() {
   msg.hidden = true;
   setTimeout(() => map.invalidateSize(), 60);
   layers.clearLayers();
-  const loc = ordered().filter(located), cur = loc.find(s => s.status === 'todo'), pts = [];
+  const loc = ordered().filter(located), cur = loc.find(s => s.status === 'todo'), pts = [], T = tagCtx();
   const ic = (cls, txt, w, h) => L.divIcon({ className: 'mkw', html: `<span class="mk ${cls}">${txt}</span>`, iconSize: [w, h], iconAnchor: [w / 2, h / 2] });
   if (S.start) { pts.push([S.start.lat, S.start.lng]); L.marker(pts[0], { icon: ic('dep', ico('home'), 34, 34), zIndexOffset: 3000 }).bindPopup(`<div class="pop"><b>Dépôt</b><span>${esc(S.start.label)}</span></div>`, { closeButton: false }).addTo(layers); }
   loc.forEach((s, i) => {
     const p = [s.lat, s.lng]; pts.push(p);
     const isCur = s === cur, cls = (isCur ? 'cur' : s.status) + (s.status === 'todo' && (s.verify || FAR.has(s.id)) ? ' warn' : '');
-    L.marker(p, { icon: ic(cls, s.status === 'done' ? '✓' : i + 1, isCur ? 42 : 30, isCur ? 30 : 22), zIndexOffset: isCur ? 2500 : s.status === 'todo' ? 1000 - i : 0 })
-      .bindPopup(() => `<div class="pop"><b>${i + 1}. ${esc(stStreet(s))}</b><span>${esc([stCity(s), s.person, s.note].filter(Boolean).join(' · '))}</span>${S.nav ? `<a href="${esc(navURL(S.nav, navTarget(s)))}" target="_blank" rel="noopener">Y aller · ${NAVS[S.nav]}</a>` : ''}<button type="button" class="pop-open" data-id="${esc(s.id)}">Voir la fiche</button></div>`, { closeButton: false })
+    L.marker(p, { icon: ic(cls, s.status === 'done' ? '✓' : esc(shownNum(s, i + 1, T)), isCur ? 42 : 30, isCur ? 30 : 22), zIndexOffset: isCur ? 2500 : s.status === 'todo' ? 1000 - i : 0 })
+      .bindPopup(() => `<div class="pop"><b>${esc(shownNum(s, i + 1, T))}. ${esc(stStreet(s))}</b><span>${esc([stCity(s), s.person, s.note].filter(Boolean).join(' · '))}</span>${S.nav ? `<a href="${esc(navURL(S.nav, navTarget(s)))}" target="_blank" rel="noopener">Y aller · ${NAVS[S.nav]}</a>` : ''}<button type="button" class="pop-open" data-id="${esc(s.id)}">Voir la fiche</button></div>`, { closeButton: false })
       .addTo(layers);
   });
   const e = endPoint();
