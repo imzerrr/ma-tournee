@@ -937,10 +937,21 @@ var Core = (function () {
       }
     }
     if (o.tw && o.tw.some(Boolean)) {
-      const P = twParams(m, o), tb = Math.min(o.twBudgetMs ?? 1500, 150 + n * 12);
-      const a = lsTW(M, best.slice(), P, now() + tb * 0.6);
-      const b = lsTW(M, [0, ...greedyTW(M, stops, P), Z], P, now() + tb * 0.4);
-      best = twState(M, a, P).cost <= twState(M, b, P).cost ? a : b;
+      // Créneaux : on ne se contente pas de retoucher l'ordre, on recherche à nouveau (perturbations + recherche
+      // locale qui compte les retards) pour retrouver un ordre court qui tient les créneaux.
+      const P = twParams(m, o), tb = o.twBudgetMs ?? (n <= 12 ? 300 : Math.max(800, Math.min(4000, (o.budgetMs ?? 1000) * 0.8)));
+      const t1 = now(), stop = t1 + tb;
+      const a = lsTW(M, best.slice(), P, t1 + tb * 0.2);
+      const b = lsTW(M, [0, ...greedyTW(M, stops, P), Z], P, now() + tb * 0.12);
+      let cur = twState(M, a, P).cost <= twState(M, b, P).cost ? a : b, curC = twState(M, cur, P).cost;
+      let tbest = cur.slice(), tbestC = curC, lastP = now(), it = 0;
+      while (n > 3 && now() < stop) {
+        const cand = lsTW(M, kick(cur, rnd), P, stop), c = twState(M, cand, P).cost; it++;
+        if (c < curC - 1e-6 || rnd() < 0.02) { cur = cand; curC = c; }
+        if (c < tbestC - 1e-6) { tbest = cand.slice(); tbestC = c; }
+        if (o.onProgress && now() - lastP > 180) { lastP = now(); o.onProgress({ cost: tbestC, t: 1, it: it + 1000 }); }
+      }
+      best = tbest;
     }
     return { order: best.slice(1, -1), travel: routeCost(M, best) };
   }
@@ -1114,6 +1125,30 @@ const DPD = (() => {
     out.person = out.contact || out.name || out.name2 || '';
     return out;
   }
+  // Lecture de secours : si les champs ne sont pas exactement dans l'ordre de la documentation,
+  // on retrouve quand même code postal, rue et ville dans le texte (exact) du code.
+  const KW = /\b(RUE|R|AVENUE|AV|AVE|BD|BOULEVARD|CHEMIN|CHE|CH|ROUTE|RTE|ALLEE|ALLÉE|IMPASSE|IMP|PLACE|PL|QUAI|COURS|SQUARE|SENTE|SENTIER|VOIE|RESIDENCE|RÉSIDENCE|RES|HAMEAU|LIEU[ -]?DIT|CITE|CITÉ|PASSAGE|ROND[ -]POINT|PROMENADE|MAIL|CHAUSSEE|CHAUSSÉE|GRANDE RUE|CENTRE COMMERCIAL|CTRE CIAL|ZA|ZI|ZAC|PARC|DOMAINE|LOTISSEMENT|VILLA|SQ|FBG|FAUBOURG|ESPLANADE|PARVIS|CARREFOUR|VENELLE|RUELLE|TRAVERSE|MONTEE|MONTÉE|COUR)\b/i;
+  const isCity = v => /^[A-Za-zÀ-ÿ'’][A-Za-zÀ-ÿ'’ -]{1,44}$/.test(v) && !KW.test(v) && !/^(N|Y|O|FR|FRA|F|GEOP|DPD|PREDICT|CLASSIC|RELAIS|PICKUP)$/i.test(v);
+  function hash(t) { let h = 2166136261; for (let i = 0; i < t.length; i++) { h ^= t.charCodeAt(i); h = Math.imul(h, 16777619); } return (h >>> 0).toString(36).toUpperCase(); }
+  function parseLoose(text) {
+    const t = normalize(text);
+    const f = t.split(/[\x1d\x1e\x1f\x04\r\n]+/).map(clean).filter(Boolean);
+    if (f.length < 3) return null;
+    const cpOk = v => /^(\d{2})?\d{5}$/.test(v) && /^(0[1-9]|[1-8]\d|9[0-8])\d{3}$/.test(v.slice(-5));
+    const st = f.findIndex(v => KW.test(v) && /[A-Za-zÀ-ÿ]{3}/.test(v) && v.length <= 70 && !/@/.test(v));
+    if (st < 0) return null;
+    // code postal : le plus proche de la rue
+    let cp = -1, bd = 99;
+    f.forEach((v, k) => { if (cpOk(v) && Math.abs(k - st) < bd) { bd = Math.abs(k - st); cp = k; } });
+    if (cp < 0) { const m = f[st + 1] && f[st + 1].match(/^(\d{5})\s+(.+)$/); if (m) { f.splice(st + 1, 1, m[1], m[2]); cp = st + 1; } }
+    if (cp < 0) return null;
+    let city = '';
+    for (const k of [st + 1, cp + 1, st + 2, cp - 1, st - 1]) if (k !== cp && k !== st && f[k] && isCity(f[k])) { city = f[k]; break; }
+    if (!city) return null;
+    const parcel = (f.find(v => /^\d{14}$/.test(v)) || f.find(v => /^\d{4}[0-9A-Z]{10}$/.test(v)) || '').toUpperCase();
+    const ph = f.find(isPhone) || '';
+    return { kind: 'dpd', loose: true, cp: zip5(f[cp]), country: '', service: '', parcel: parcel || 'C' + hash(t), ref: '', mps: '', weight: '', street: f[st], city, name: '', name2: '', contact: '', phone: ph ? fmtPhone(ph) : '', phone2: '', comment: '', extra: [], person: '' };
+  }
   function parseCode128(text) {
     const t = String(text || '').replace(/\s+/g, '');
     const m = t.match(/^%?(\d{7})([0-9A-Z]{4})(\d{10})([0-9A-Z]{3})(\d{3})$/);
@@ -1122,7 +1157,7 @@ const DPD = (() => {
   }
   function parse(text, format) {
     if (!text) return null;
-    if (/aztec|datamatrix|qr/i.test(format || '') || /[\x1d\x1e]|\[\)>|<GS>/.test(text)) { const r = parseAztec(text); if (r) return r; }
+    if (/aztec|datamatrix|qr/i.test(format || '') || /[\x1d\x1e]|\[\)>|<GS>/.test(text)) { const r = parseAztec(text) || parseLoose(text); if (r) return r; }
     return parseCode128(text);
   }
   // octets -> texte (UTF-8 si valide, sinon Latin-1)
@@ -1131,7 +1166,7 @@ const DPD = (() => {
     try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch (e) {}
     let s = ''; for (const b of bytes) s += String.fromCharCode(b); return s;
   }
-  return { parse, parseAztec, parseCode128, decodeBytes, isPhone, fmtPhone, RS, GS, EOT };
+  return { parse, parseAztec, parseLoose, parseCode128, decodeBytes, isPhone, fmtPhone, RS, GS, EOT };
 })();
 if (typeof module !== 'undefined') module.exports = DPD;
 </script>
@@ -1144,7 +1179,7 @@ const $ = (s, el = document) => el.querySelector(s);
 const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 const esc = v => String(v ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const ico = n => `<svg class="i"><use href="#i-${n}"/></svg>`;
-const DEMO_V = 4;
+const DEMO_V = 5;
 const KEY = 'mt-state-v1', MEMO = 'mt-memo-v1', MAT = 'mt-matrix-v1', MEMOV = 'mt-memo-ver';
 const GEO = 'https://data.geopf.fr/geocodage';
 const OSRM = ['https://router.project-osrm.org', 'https://routing.openstreetmap.de/routed-car'];
@@ -1159,7 +1194,8 @@ const store = {
   get(k) { try { return JSON.parse(localStorage.getItem(k)); } catch (e) { return null; } },
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch (e) {} }
 };
-const def = () => ({ v: 3, start: Object.assign({}, DEPOT), endMode: 'loop', end: null, time: '08:30', svc: 2, stops: [], order: [], opt: null, hist: [], demo: false, nav: null, group: true, sound: true, theme: 'dark' });
+const today = () => new Date().toLocaleDateString('fr-CA');
+const def = () => ({ day: today(), v: 3, start: Object.assign({}, DEPOT), endMode: 'loop', end: null, time: '08:30', svc: 2, stops: [], order: [], opt: null, hist: [], demo: false, nav: null, group: true, sound: true, theme: 'dark' });
 const saved = store.get(KEY);
 let S = Object.assign(def(), saved && typeof saved === 'object' ? saved : {});
 S.v = 3; if (S.group == null) S.group = true; if (S.sound == null) S.sound = true; if (!['dark', 'auto', 'light'].includes(S.theme)) S.theme = 'dark';
@@ -1186,7 +1222,7 @@ const DEMO = {
     ["Rue des Soupirs 78640 Neauphle-le-Château", 48.81494, 1.901279, "Sonner chez le voisin si absent"],
     ["Rue Mortemart 78640 Villiers-Saint-Frédéric", 48.817653, 1.893444],
     ["Rue des Coteaux 78650 Beynes", 48.855104, 1.879309],
-    ["Rue de la Belle Epine 78650 Beynes", 48.85852, 1.904653, "", {a: 600, b: 660}],
+    ["Rue de la Belle Epine 78650 Beynes", 48.85852, 1.904653],
     ["Rue de la Galleterie 78760 Jouars-Pontchartrain", 48.796019, 1.910242],
     ["Rue Paul Claudel 78760 Jouars-Pontchartrain", 48.806264, 1.898412],
     ["Rue des Sablons 78640 Villiers-Saint-Frédéric", 48.816419, 1.889514],
@@ -1200,7 +1236,7 @@ const DEMO = {
     ["Rue du Hameau 78640 Neauphle-le-Château", 48.814245, 1.907546],
     ["Rue Jean Jaurès 78640 Villiers-Saint-Frédéric", 48.814987, 1.873433],
     ["Rue de Maule 78650 Beynes", 48.861834, 1.872136],
-    ["Rue du Clos Pigeon 78650 Beynes", 48.872612, 1.883545, "", {a: null, b: 720}],
+    ["Rue du Clos Pigeon 78650 Beynes", 48.872612, 1.883545],
     ["Rue des Roches 78760 Jouars-Pontchartrain", 48.782197, 1.891298],
     ["Rue Charles de Meneau 78640 Villiers-Saint-Frédéric", 48.812821, 1.879934],
     ["Rue de la Vallée 78640 Villiers-Saint-Frédéric", 48.820869, 1.889751],
@@ -1730,6 +1766,7 @@ function addParcel(p) {
   const m = memoGet(s);
   if (m && m.note) { s.note = m.note; s.memo = true; }
   if (m && m.pos) { s.lat = m.pos.lat; s.lng = m.pos.lng; s.posSrc = 'memo'; }
+  if (!S.stops.length) S.day = today();
   S.stops.push(s); S.order.push(s.id); S.opt = null;
   queueLocate(s.id);
   return { s };
@@ -1739,11 +1776,25 @@ const locQ = []; let locRunning = 0, locLast = 0;
 function queueLocate(id) { if (!locQ.includes(id)) locQ.push(id); pumpLocate(); }
 function pumpLocate() {
   for (const s of S.stops) if (s.pending && !locQ.includes(s.id)) locQ.push(s.id);
-  while (locRunning < 2 && locQ.length) {
+  while (locRunning < 4 && locQ.length) {
     const id = locQ.shift(), s = byId(id); if (!s || !s.pending) continue;
     locRunning++;
     locateStop(s).then(ok => { if (ok === 'net') locQ.length = 0; }).finally(() => { locRunning--; save(); renderSoon(); if (net !== false) pumpLocate(); });
   }
+}
+// attend la fin des localisations en cours (scan rapide de nombreux colis)
+async function waitLocate(onP, maxMs) {
+  const t0 = Date.now(), total = S.stops.filter(s => s.pending).length;
+  let rounds = 0;
+  while (Date.now() - t0 < maxMs) {
+    const left = S.stops.filter(s => s.pending).length;
+    if (onP) onP(left, total);
+    if (!left) return true;
+    // une « tournée » de localisation est finie : on relance, 3 fois au plus sans réseau
+    if (!locRunning && !locQ.length) { if (rounds >= 3) return false; rounds++; pumpLocate(); }
+    await sleep(300);
+  }
+  return false;
 }
 function pickBest(r, s) {
   const city = norm(stCity(s)), st = stStreet(s); let best = null;
@@ -2043,7 +2094,17 @@ const Solver = (() => {
 })();
 async function optimize(fromHere = false) {
   if (!S.start) { toast('Choisis d’abord ton dépôt'); openSettings(); return; }
-  if (S.stops.some(s => s.pending)) { pumpLocate(); await sleep(600); }
+  if (S.stops.some(s => s.pending)) {
+    busy.show('Localisation des adresses', '');
+    const ok = await waitLocate((left, total) => busy.set(`${total - left} sur ${total}`, (total - left) / Math.max(1, total)), 60000);
+    busy.hide(); await sleep(220);
+    const still = S.stops.filter(s => s.pending).length;
+    if (still) {
+      const v = await ask(plural(still, 'adresse pas encore localisée', 'adresses pas encore localisées'), net === false ? 'Pas de réseau pour le moment.' : 'La Base Adresse répond lentement.', [{ label: 'Optimiser sans elles', value: 'go' }, { label: 'Attendre encore', value: 'wait' }]);
+      if (v === 'wait') return optimize(fromHere);
+      if (v !== 'go') return;
+    }
+  }
   const todo = ordered().filter(s => located(s) && s.status === 'todo');
   if (todo.length < 2) { toast(todo.length ? 'Il ne reste qu’un arrêt' : 'Ajoute au moins 2 arrêts'); return; }
   const doneList = ordered().filter(s => located(s) && s.status !== 'todo');
@@ -2077,7 +2138,8 @@ async function optimize(fromHere = false) {
   const endP = end === 'loop' ? origin : end === 'open' ? null : pts[end];
   const entry = S.stops.filter(s => todo.includes(s)), optList = res.order.map(i => pts[i]);
   const base = seqStats(origin, entry, endP), opt = seqStats(origin, optList, endP);
-  S.opt = { src: M.src, base, opt, at: Date.now(), manual: false, tw: tw.some(Boolean), group: !!S.group };
+  const cs = optList.filter(p => p !== S.start && p !== S.end && p.id).map(p => norm(stCity(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
+  S.opt = { src: M.src, base, opt, at: Date.now(), manual: false, tw: tw.some(Boolean), group: !!S.group, blocks, communes };
   S.order = [...doneList.map(s => s.id), ...optList.map(s => s.id), ...S.order.filter(id => !located(byId(id)))];
   routeGeo = null; save();
   const gain = base.travel - opt.travel;
@@ -2307,12 +2369,13 @@ ${doneN ? `<div class="prog"><i style="width:${Math.round(doneN / Math.max(1, lo
   if (todo.length >= 2 && (!S.opt || S.opt.manual)) cta = `<button class="cta" data-act="opt"><span class="ci">${ico('bolt')}</span><span class="ct"><b>Optimiser la tournée</b><span>${S.opt && S.opt.manual ? 'Ordre retouché : recalcule' : 'Vrais temps de route' + (S.group ? ', commune par commune' : '')}</span></span>${ico('chev')}</button>`;
   else if (S.opt && !S.opt.manual && todo.length) {
     const dt = S.opt.base && S.opt.opt ? S.opt.base.travel - S.opt.opt.travel : 0, dd = S.opt.base && S.opt.opt ? S.opt.base.dist - S.opt.opt.dist : 0;
-    cta = `<div class="done-card"><span class="di">${ico('check')}</span><div><b>${dt > 90 ? `−${dur(dt)} et −${km(dd)}` : 'Tournée optimisée'}</b><span>${dt > 90 ? 'par rapport à l’ordre de départ' : S.opt.tw ? 'Ordre choisi pour tenir les créneaux' : 'Déjà dans le meilleur ordre'}${S.opt.src === 'osrm' ? '' : ' · estimé sans réseau'}</span></div><button class="link" data-act="opt">Refaire</button></div>
+    cta = `<div class="done-card"><span class="di">${ico('check')}</span><div><b>${dt > 90 ? `−${dur(dt)} et −${km(dd)}` : 'Tournée optimisée'}</b><span>${S.opt.blocks && S.opt.blocks === S.opt.communes && S.opt.communes > 1 ? `${S.opt.communes} communes, chacune d’un seul coup, sans aller-retour` : dt > 90 ? 'par rapport à l’ordre de départ' : S.opt.tw ? 'Ordre choisi pour tenir les créneaux' : 'Déjà dans le meilleur ordre'}${S.opt.src === 'osrm' ? '' : ' · estimé sans réseau'}</span></div><button class="link" data-act="opt">Refaire</button></div>
 <button class="cta go" data-act="start"><span class="ci">${ico('nav')}</span><span class="ct"><b>${doneN ? 'Reprendre la livraison' : 'Démarrer la livraison'}</b><span>${plural(todo.length, 'arrêt restant', 'arrêts restants')}</span></span>${ico('chev')}</button>`;
   }
   $('#cta').innerHTML = cta;
   const pend = all.filter(s => s.pending), ver = all.filter(s => s.status === 'todo' && !s.pending && (!located(s) || s.verify)), far = all.filter(s => FAR.has(s.id)), miss = sc ? sc.miss : [];
   let nt = '';
+  if (!S.demo && all.length && S.day && S.day !== today()) nt += `<button class="notice warn" data-act="new">${ico('refresh')}<span class="nt"><b>Tournée d’un autre jour</b><span>Touche ici pour repartir de zéro avant de scanner</span></span>${ico('chev').replace('class="i"', 'class="i chev"')}</button>`;
   if (S.demo && all.length) nt += `<div class="notice">${ico('spark')}<span class="nt"><b>Tournée d’exemple</b><span>Ton premier colis scanné ou ta première adresse l’efface.</span></span></div>`;
   if (pend.length) nt += `<div class="notice">${net === false ? ico('warn') : '<i class="spin" style="border-color:var(--fill2);border-top-color:#a99cff;width:20px;height:20px"></i>'}<span class="nt"><b>${net === false ? plural(pend.length, 'adresse en attente de réseau', 'adresses en attente de réseau') : 'Localisation de ' + plural(pend.length, 'adresse')}</b><span>${net === false ? 'Elles se placeront toutes seules' : 'Vérification dans la Base Adresse'}</span></span></div>`;
   if (far.length) nt += `<button class="notice bad" data-act="far">${ico('warn')}<span class="nt"><b>${plural(far.length, 'adresse loin du secteur', 'adresses loin du secteur')}</b><span>Sûrement une erreur de commune : touche pour vérifier</span></span>${ico('chev').replace('class="i"', 'class="i chev"')}</button>`;
@@ -2594,6 +2657,7 @@ applyTheme();
 if (!saved || (S.demo && S.demoV !== DEMO_V)) loadDemo(true); else { save(); render(); }
 geocode('paris', { limit: 1, bias: false }).then(() => pumpLocate()).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
+setInterval(() => { if (S.stops.some(s => s.pending) && !locRunning) { if (net === false) geocode('paris', { limit: 1, bias: false }).then(() => pumpLocate()).catch(() => {}); else pumpLocate(); } }, 20000);
 // pour les essais : mode du lecteur de codes (worker / page)
 window.ImAppDebug = { zx: () => ZX.mode(), hits: () => Scan.hits || 0 };
 // préchargement discret du lecteur de codes (pour un scan instantané)
