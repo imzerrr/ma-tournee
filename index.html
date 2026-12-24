@@ -1643,38 +1643,62 @@ async function nearNums(pt, street, citycode) {
   for (const f of (j && j.features) || []) {
     const p = f.properties || {}, n = parseInt(p.housenumber, 10);
     if (!(n > 0) || !f.geometry || (citycode && p.citycode && p.citycode !== citycode) || streetSim(p.street || '', street) < .85) continue;
-    out.push({ n, suf: String(p.housenumber).replace(/^\d+\s*/, '').toLowerCase(), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] });
+    out.push({ n, suf: String(p.housenumber).replace(/^\d+\s*/, '').toLowerCase(), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], eq: norm(p.street) === norm(street), id: p.id || null });
   }
-  return out;
+  return out.some(x => x.eq) ? out.filter(x => x.eq) : out; // « Rue X » et « Chemin X » côte à côte : on garde le bon nom
 }
 async function placeNumber(n, street, citycode, start) {
   const known = new Map(); let pt = start;
   for (let step = 0; step < 3; step++) {
     for (const x of await nearNums(pt, street, citycode)) if (!known.has(x.n + x.suf)) known.set(x.n + x.suf, x);
-    const all = [...known.values()], ex = all.find(x => x.n === n && !x.suf) || all.find(x => x.n === n);
-    if (ex) return { lat: ex.lat, lng: ex.lng, how: 'exact' };
-    const side = all.filter(x => x.n % 2 === n % 2), pool = side.length ? side : all;
-    const lo = pool.filter(x => x.n < n).sort((a, b) => b.n - a.n)[0], hi = pool.filter(x => x.n > n).sort((a, b) => a.n - b.n)[0];
-    if (lo && hi) {
-      if (Core.hav(lo, hi) > 700) { const c = n - lo.n <= hi.n - n ? lo : hi; return { lat: c.lat, lng: c.lng, how: `près du ${c.n}` }; }
-      const t = (n - lo.n) / (hi.n - lo.n);
-      return { lat: lo.lat + (hi.lat - lo.lat) * t, lng: lo.lng + (hi.lng - lo.lng) * t, how: `entre le ${lo.n} et le ${hi.n}` };
+    const all = [...known.values()];
+    const ex = all.find(x => x.n === n && !x.suf) || all.find(x => x.n === n); // 2 → « 2a » (lettre de bâtiment dans la base)
+    if (ex) return { lat: ex.lat, lng: ex.lng, how: 'exact', num: ex.n + ex.suf, id: ex.id };
+    const br = pool => ({ lo: pool.filter(x => x.n < n).sort((a, b) => b.n - a.n)[0], hi: pool.filter(x => x.n > n).sort((a, b) => a.n - b.n)[0] });
+    if (!all.length) return null;
+    // résidence numérotée à la suite (1a, 2a, 5b…) : pas de côté pair/impair ; rue normale : on reste du même côté
+    const seqNum = all.filter(x => x.suf).length >= all.length * .3, side = all.filter(x => x.n % 2 === n % 2);
+    const pool = seqNum || !side.length ? all : side;
+    const { lo, hi } = br(pool);
+    const between = (a, b) => {
+      if (Core.hav(a, b) > 700) { const c = n - a.n <= b.n - n ? a : b; return { lat: c.lat, lng: c.lng, how: `près du ${c.n}` }; }
+      const t = (n - a.n) / (b.n - a.n);
+      return { lat: a.lat + (b.lat - a.lat) * t, lng: a.lng + (b.lng - a.lng) * t, how: `entre le ${a.n} et le ${b.n}` };
+    };
+    if (lo && hi) return between(lo, hi);
+    // il manque un voisin : on avance le long de la rue, dans le sens de la numérotation
+    const srt = pool.slice().sort((a, b) => a.n - b.n || (a.suf < b.suf ? -1 : 1)), below = !lo;
+    const A = below ? srt[0] : srt[srt.length - 1], B = below ? srt[1] : srt[srt.length - 2];
+    const f = B ? 70 / Math.max(10, Core.hav(A, B)) : 0, next = B && { lat: A.lat + (A.lat - B.lat) * f, lng: A.lng + (A.lng - B.lng) * f };
+    if (step === 2 || !next || (pt.lat === next.lat && pt.lng === next.lng)) {
+      const b2 = br(all); if (b2.lo && b2.hi) return between(b2.lo, b2.hi); // en dernier recours : l'autre côté de la rue
+      return { lat: A.lat, lng: A.lng, how: `près du ${A.n}` };
     }
-    const edge = lo || hi; if (!edge) return null;
-    if (step === 2 || pt === edge) return { lat: edge.lat, lng: edge.lng, how: `près du ${edge.n}` };
-    pt = edge; // on longe la rue vers le numéro cherché
+    pt = next;
   }
   return null;
 }
-async function refinePos(s, n, street, citycode, base) {
-  if (!(n > 0) || !street || !base) return;
+// « bât. D » : le centre des numéros de ce bâtiment dans la base
+async function placeLetter(L, street, citycode, base) {
+  const xs = (await nearNums(base, street, citycode)).filter(x => x.suf === L);
+  if (!xs.length) return null;
+  return { lat: xs.reduce((a, x) => a + x.lat, 0) / xs.length, lng: xs.reduce((a, x) => a + x.lng, 0) / xs.length, how: `bâtiment ${L.toUpperCase()}` };
+}
+async function refinePos(s, n, street, citycode, base, letter) {
+  if (!street || !base || !(n > 0 || letter)) return;
   let r = null;
-  try { r = await placeNumber(n, street, citycode, base); } catch (e) { return; }
+  try { r = n > 0 ? await placeNumber(n, street, citycode, base) : await placeLetter(letter, street, citycode, base); } catch (e) { return; }
   if (!r || !byId(s.id) || s.posSrc === 'memo') return; // une position apprise ou corrigée à la main reste prioritaire
   s.lat = r.lat; s.lng = r.lng;
-  if (r.how === 'exact') { s.approx = false; delete s.posHow; } else s.posHow = r.how;
+  // numéro exact : il prend l'identifiant de CE numéro (deux numéros de la même rue ne fusionnent jamais)
+  if (r.how === 'exact') { s.approx = false; s.banId = r.id || null; delete s.posHow; if (r.num && r.num !== String(n)) s.banNum = r.num; else delete s.banNum; }
+  else { s.posHow = r.how; delete s.banNum; }
+  if (s.status === 'todo') mergeDup(s); // même numéro écrit autrement (« RES » / « Résidence ») : un seul arrêt
   save(); renderSoon();
 }
+// bâtiment tapé ou écrit sur l'étiquette : « bât 2 », « bâtiment B », « BAT 3 »
+const BLD = /\b(?:b[aâ]t(?:iment)?|bt|imm(?:euble)?)\.?\s*(\d{1,3}|[a-z])\b/i;
+const bldOf = t => { const m = BLD.exec(t || ''); return m ? m[1].toUpperCase() : ''; };
 const leadNum = t => { const m = /^\s*(\d{1,4})\b/.exec(t || ''); return m ? +m[1] : 0; };
 // communes du secteur : les tiennes, celles de ton ordre, celles des colis scannés
 const sectorRank = () => { const c = sectorCenter(), sec = sectorCities(); return x => sec.has(ckey(x.city || cityOf(x.label))) ? 0 : Core.hav(c, x) <= 25000 ? 1 : 2; };
@@ -1682,17 +1706,22 @@ const bySector = r => { const rank = sectorRank(); return r.map((x, i) => [x, i]
 function sectorCities() { const set = new Set([...DEPOT_ORDER, ...(S.cityOrder || [])].map(ckey)); for (const x of S.stops) if (x.src === 'code' && x.city) set.add(ckey(x.city)); return set; }
 // adresse tapée avec un numéro que la base ne connaît pas : on propose quand même « numéro + rue », placé au mieux
 const NUMQ = /^\s*(\d{1,4})\s*(bis|ter|quater|[a-d](?![a-zà-ÿ]))?[\s,]+(.+)$/i;
-function synthFrom(q, items) {
-  const m = NUMQ.exec(q); if (!m) return null;
-  const n = +m[1], suf = (m[2] || '').toLowerCase(), typed = m[3].replace(/\b\d{5}\b.*$/, '');
+function synthFrom(q, items, bld = '') {
+  const m = NUMQ.exec(q); if (!m && !bld) return null;
+  const n = m ? +m[1] : 0, suf = m ? (m[2] || '').toLowerCase() : '', typed = (m ? m[3] : q).replace(/\b\d{5}\b.*$/, '');
   const sec = sectorCities(), inS = items.filter(x => x.type !== 'municipality' && sec.has(ckey(x.city || cityOf(x.label))));
   const stName = x => x.street || streetOf(x.label).replace(/^\d+\s*(bis|ter|quater|[a-d])?\s+/i, '');
-  if (inS.some(x => x.type === 'housenumber' && parseInt(x.hn, 10) === n && String(x.hn).replace(/^\d+\s*/, '').toLowerCase() === suf && streetSim(stName(x), typed) >= .6)) return null;
+  const simOf = x => { const t2 = ckey(typed).replace(ckey(x.city || cityOf(x.label)), ' ').trim(); return Math.max(streetSim(stName(x), typed), t2 ? streetSim(stName(x), t2) : 0); }; // « … saint germain de la grange » tapé en entier
+  const exact = x => x.type === 'housenumber' && parseInt(x.hn, 10) === n && String(x.hn).replace(/^\d+\s*/, '').toLowerCase() === suf;
   let best = null;
-  for (const x of inS) { const sim = streetSim(stName(x), typed); if (sim >= .45 && (!best || sim > best.sim + .02 || (Math.abs(sim - best.sim) <= .02 && x.score > best.x.score))) best = { x, sim }; }
+  for (const x of inS) { const sim = simOf(x); if (sim >= .45 && (!best || sim > best.sim + .02 || (Math.abs(sim - best.sim) <= .02 && x.score > best.x.score))) best = { x, sim }; }
   if (!best) return null;
-  const b = best.x, street = stName(b), city = b.city || cityOf(b.label);
-  return { label: `${n}${suf ? ' ' + suf : ''} ${street} ${b.postcode || ''} ${city}`.replace(/\s+/g, ' ').trim(), lat: b.lat, lng: b.lng, type: 'street', score: b.score, city, postcode: b.postcode, citycode: b.citycode, street, banId: null, hn: '', synth: { n, street, citycode: b.citycode } };
+  const b0 = best.x, street = stName(b0), city = b0.city || cityOf(b0.label);
+  const hit = n ? inS.find(x => exact(x) && streetSim(stName(x), street) >= .85) : null; // ce numéro, sur la bonne rue (pas « 2 Centre Commercial » pour « 2 Résidence »)
+  if (hit && !bld) return null; // la base l'a déjà : rien à inventer
+  const b = hit || b0;
+  const bn = /^\d+$/.test(bld) ? +bld : 0, letter = /^[A-Z]$/.test(bld) ? bld.toLowerCase() : '';
+  return { label: `${n ? n + (suf ? ' ' + suf : '') + ' ' : ''}${street}${bld ? ' Bât. ' + bld : ''} ${b.postcode || ''} ${city}`.replace(/\s+/g, ' ').trim(), lat: b.lat, lng: b.lng, type: b !== b0 ? 'housenumber' : 'street', score: b.score, city, postcode: b.postcode, citycode: b.citycode, street, banId: null, hn: '', synth: { n: n || bn, street, citycode: b.citycode, letter } };
 }
 async function reverse(p) {
   try { const j = await getJSON(`${GEO}/reverse?lon=${p.lng.toFixed(6)}&lat=${p.lat.toFixed(6)}&limit=1`); const f = j && j.features && j.features[0]; return f ? f.properties.label : null; }
@@ -2068,24 +2097,25 @@ async function waitLocate(onP, maxMs) {
   return false;
 }
 function pickBest(r, s) {
-  const city = norm(stCity(s)), st = stStreet(s); let best = null;
+  const city = ckey(stCity(s)), st = stStreet(s), stx = expandQ(st); let best = null; // « ST GERMAIN » = « Saint-Germain », « RES » = « Résidence »
   for (const x of r) {
-    const xc = norm(x.city || cityOf(x.label)), cityOk = !!city && (xc === city || xc.includes(city) || city.includes(xc));
-    const sim = tokenSim(st, x.type === 'housenumber' ? streetOf(x.label) : (x.street || streetOf(x.label)));
+    const xc = ckey(x.city || cityOf(x.label)), cityOk = !!city && (xc === city || xc.includes(city) || city.includes(xc));
+    const cand = x.type === 'housenumber' ? streetOf(x.label) : (x.street || streetOf(x.label));
+    const sim = Math.max(tokenSim(st, cand), streetSim(stx, cand));
     const sc = x.score + (cityOk ? .4 : -.6) + sim * .5 + (x.type === 'housenumber' ? .15 : 0);
     if (!best || sc > best.sc) best = { x, sc, cityOk, sim };
   }
   return best;
 }
 async function locateStop(s) {
-  const q = `${s.street} ${s.cp || ''} ${s.city}`.replace(/\s+/g, ' ').trim();
+  const q = expandQ(`${s.street} ${s.cp || ''} ${s.city}`).replace(/\s+/g, ' ').trim();
   let best = null;
   try {
     best = pickBest(await geocode(q, { limit: 5, auto: false, postcode: s.cp || null }), s);
     if (!best || !best.cityOk || best.sim < .5) {
       // commune exacte par son code INSEE (évite de confondre Villiers et Neauphle, qui partagent le 78640)
       const mun = (await geocode(s.city, { limit: 1, auto: false, postcode: s.cp || null, type: 'municipality' }))[0];
-      if (mun && mun.citycode) { const b2 = pickBest(await geocode(`${s.street} ${s.city}`, { limit: 5, auto: false, citycode: mun.citycode }), s); if (b2 && (!best || b2.sc > best.sc)) best = b2; }
+      if (mun && mun.citycode) { const b2 = pickBest(await geocode(expandQ(`${s.street} ${s.city}`), { limit: 5, auto: false, citycode: mun.citycode }), s); if (b2 && (!best || b2.sc > best.sc)) best = b2; }
     }
   } catch (e) { if (!e.status) return 'net'; }
   if (!byId(s.id)) return;
@@ -2100,7 +2130,10 @@ async function locateStop(s) {
   const m = memoGet(s);
   if (m && m.pos && !learned) { s.lat = m.pos.lat; s.lng = m.pos.lng; s.posSrc = 'memo'; s.approx = false; }
   if (m && m.note && !s.note) { s.note = m.note; s.memo = true; }
-  if (s.approx && s.posSrc === 'ban' && leadNum(s.street)) await refinePos(s, leadNum(s.street), x.street || streetOf(x.label), x.citycode, x);
+  if (s.approx && s.posSrc === 'ban') {
+    const bl = bldOf(s.street) || bldOf(s.info), n = leadNum(s.street) || (/^\d+$/.test(bl) ? +bl : 0), L = /^[A-Z]$/.test(bl) ? bl.toLowerCase() : '';
+    if (n || L) await refinePos(s, n, x.street || streetOf(x.label), x.citycode, x, L);
+  }
   if (!byId(s.id)) return;
   mergeDup(s);
   return true;
@@ -2255,7 +2288,7 @@ async function ocrImage(full, crop, c128) {
     const conf = res.x.type === 'housenumber' && res.x.score >= .75 && res.d < 30000 && res.c.role >= 0 && (!c128 || res.x.postcode === c128.cp);
     const syn = res.x.type !== 'housenumber' ? synthFrom(Label.query(res.c), [res.x]) : null;
     const r = addStop(syn || res.x, { verify: !conf, query: Label.query(res.c), photo, src: 'ocr', parcels: c128 ? [c128.parcel] : [] });
-    if (syn && r.s) refinePos(r.s, syn.synth.n, syn.synth.street, syn.synth.citycode, syn);
+    if (syn && r.s) refinePos(r.s, syn.synth.n, syn.synth.street, syn.synth.citycode, syn, syn.synth.letter);
     const s = r.s || r.dup;
     if (r.dup && photo && !r.dup.photo) r.dup.photo = photo; else if (r.dup && photo) dropPhoto(photo);
     Scan.count++; $('#sc-count').textContent = Scan.count;
@@ -2309,7 +2342,7 @@ function clearDemo() {
 }
 function addFromSearch(x) {
   clearDemo(); const r = addStop(x, { verify: false, src: 'search' }); S.opt = null; save(); render();
-  if (x.synth && r.s) refinePos(r.s, x.synth.n, x.synth.street, x.synth.citycode, x);
+  if (x.synth && r.s) refinePos(r.s, x.synth.n, x.synth.street, x.synth.citycode, x, x.synth.letter);
   return r;
 }
 function setStart(x) { clearDemo(); S.start = { label: x.label, lat: x.lat, lng: x.lng }; S.opt = null; routeGeo = null; save(); render(); fillSettings(); toast('Dépôt enregistré', { kind: 'ok' }); }
@@ -2365,7 +2398,7 @@ async function importList() {
     const verify = x.score < 0.6;
     if (verify) flagged++;
     const r = addStop(x, { query: L.addr, note: L.note, win: L.win, verify, src: 'paste' });
-    if (x.synth && r.s) refinePos(r.s, x.synth.n, x.synth.street, x.synth.citycode, x);
+    if (x.synth && r.s) refinePos(r.s, x.synth.n, x.synth.street, x.synth.citycode, x, x.synth.letter);
   });
   $('#pa-t').value = ''; $('#pa-go').textContent = 'Ajouter';
   S.opt = null; save(); render(); show('prep');
@@ -2656,7 +2689,7 @@ function fillStop() {
   if (s.photo) { ph.className = 'photo'; ph.innerHTML = `<img data-photo="${esc(s.photo)}" alt="Photo du colis"><div class="ph-act"><button type="button" data-st="photo-view">Agrandir</button><button type="button" data-st="photo">Reprendre</button><button type="button" data-st="photo-del">Supprimer</button></div>`; loadThumbs(ph); }
   else { ph.className = 'photo none'; ph.innerHTML = `<button type="button" class="ph-add" data-st="photo">${ico('camera')}Ajouter la photo du colis</button>`; }
   $('#st-street').textContent = ok || s.street ? stStreet(s) : (s.label || 'Adresse inconnue');
-  $('#st-city').textContent = (ok || s.city ? stCity(s) : 'Cherche la bonne adresse ci-dessous') + (s.posSrc === 'memo' ? ' · position corrigée' : s.approx ? (s.posHow ? ` · numéro absent de la base, placé ${s.posHow}` : ' · repère au milieu de la rue') : '');
+  $('#st-city').textContent = (ok || s.city ? stCity(s) : 'Cherche la bonne adresse ci-dessous') + (s.posSrc === 'memo' ? ' · position corrigée' : s.approx ? (s.posHow ? ` · numéro absent de la base, placé ${s.posHow}` : ' · repère au milieu de la rue') : s.banNum ? ` · n° ${s.banNum} dans la Base Adresse` : '');
   $('#st-who').innerHTML = whoHTML(s) + (s.info ? `<p class="cur-info" style="margin-top:8px">${ico('info')}<span>${esc(s.info)}</span></p>` : '');
   const far = FAR.has(s.id);
   $('#st-warn').hidden = ok && !s.verify && !far && !s.approx;
@@ -2683,7 +2716,8 @@ function saveStop() {
   if (fixPick) {
     Object.assign(s, { label: fixPick.label, lat: fixPick.lat, lng: fixPick.lng, banId: fixPick.banId, verify: false, approx: !!fixPick.type && fixPick.type !== 'housenumber', pending: false, posSrc: 'ban', street: '', city: '' });
     S.opt = null; routeGeo = null; delete s.posHow; if (s.tag) s.reloc = true;
-    if (fixPick.synth) refinePos(s, fixPick.synth.n, fixPick.synth.street, fixPick.synth.citycode, fixPick);
+    if (fixPick.synth) refinePos(s, fixPick.synth.n, fixPick.synth.street, fixPick.synth.citycode, fixPick, fixPick.synth.letter);
+    delete s.banNum;
     const m = memoGet(s); if (m && m.note && !$('#st-note').value.trim()) $('#st-note').value = m.note;
     if (m && m.pos) { s.lat = m.pos.lat; s.lng = m.pos.lng; s.posSrc = 'memo'; s.approx = false; }
   } else if (s.verify && located(s)) s.verify = false;
@@ -2976,7 +3010,7 @@ function show(v) {
 function suggHTML(r) {
   const c = sectorCenter(), near = [], far = [];
   r.forEach((x, i) => { const d = Core.hav(c, x); (d <= 25000 ? near : far).push([x, i, d]); });
-  const li = ([x, i, d]) => `<li><button type="button" data-i="${i}"><span class="si${d > 25000 ? ' far' : ''}">${ico('pin')}</span><span class="s2"><b>${esc(x.type === 'municipality' ? x.label : (streetOf(x.label) || x.label))}</b><span>${esc([x.type === 'municipality' ? 'commune' : cityOf(x.label), x.synth ? 'numéro pas dans la base, placé au mieux' : x.type && x.type !== 'housenumber' && x.type !== 'municipality' ? 'rue entière' : '', d > 25000 ? 'à ' + Math.round(d / 1000) + ' km' : ''].filter(Boolean).join(' · '))}</span></span></button></li>`;
+  const li = ([x, i, d]) => `<li><button type="button" data-i="${i}"><span class="si${d > 25000 ? ' far' : ''}">${ico('pin')}</span><span class="s2"><b>${esc(x.type === 'municipality' ? x.label : (streetOf(x.label) || x.label))}</b><span>${esc([x.type === 'municipality' ? 'commune' : cityOf(x.label), x.synth ? 'numéro gardé, placé au plus juste' : x.type && x.type !== 'housenumber' && x.type !== 'municipality' ? 'rue entière' : '', d > 25000 ? 'à ' + Math.round(d / 1000) + ' km' : ''].filter(Boolean).join(' · '))}</span></span></button></li>`;
   return near.map(li).join('') + (far.length ? `<li class="dhead">Plus loin</li>` + far.map(li).join('') : '');
 }
 function setupSearch(input, list, onPick, keep) {
@@ -2989,11 +3023,12 @@ function setupSearch(input, list, onPick, keep) {
     timer = setTimeout(async () => {
       const my = ++seq;
       try {
-        const r = await geocode(expandQ(q), { limit: 10 });
+        const bld = bldOf(q), q0 = bld ? q.replace(BLD, ' ').replace(/\s+/g, ' ').trim() : q;
+        const r = await geocode(expandQ(q0 || q), { limit: 10 });
         if (my !== seq) return;
         // tes communes d'abord, puis le reste du coin, puis le reste de la France
         items = bySector(r);
-        const syn = synthFrom(q, items); if (syn) items.unshift(syn);
+        const syn = synthFrom(q0 || q, items, bld); if (syn) items.unshift(syn);
         list.innerHTML = items.length ? suggHTML(items) : '<li class="none">Aucune adresse trouvée</li>';
       } catch (e) {
         if (my !== seq) return;

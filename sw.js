@@ -1,7 +1,7 @@
 // ImApp : s'ouvre même sans réseau ou avec un réseau faible.
 // La page : réseau d'abord, mais si rien n'arrive en 3,5 s on ouvre la copie gardée (mise à jour en fond).
 // Bibliothèques et fonds de carte : copie gardée d'abord.
-const V = 'imapp-3.4.0';
+const V = 'imapp-3.4.1';
 const SHELL = ['./', './index.html', './manifest.webmanifest', './icon-180.png', './icon-192.png', './zx/reader.js', './zx/zxing_reader.wasm'];
 const WAIT = 3500;
 self.addEventListener('install', e => e.waitUntil(caches.open(V).then(c => c.addAll(SHELL)).then(() => self.skipWaiting())));
