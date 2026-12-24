@@ -1388,7 +1388,7 @@ const byId = id => S.stops.find(s => s.id === id);
 const ordered = () => S.order.map(byId).filter(Boolean);
 const located = s => !!s && s.lat != null && s.lng != null;
 // numéros écrits au marqueur sur les colis : figés au 1er rescan, ils ne changent plus, même si l'ordre change
-function tagCtx() { const used = new Set(); for (const x of S.stops) if (x.tag) for (const p of String(x.tag).split('/')) used.add(p); return { on: used.size > 0, used }; }
+function tagCtx() { const used = new Set(); for (const x of S.stops) if (x.tag) for (const p of String(x.tag).split('/')) used.add(p); const on = used.size > 0; for (const p of S.tagGone || []) used.add(p); return { on, used }; }
 const shownNum = (s, pos, T) => !T.on ? pos : s.tag || '•';
 function tagFor(s, loc, T) {
   const k = loc.indexOf(s); if (k < 0) return null;
@@ -1402,6 +1402,8 @@ function tagFor(s, loc, T) {
   }
   s.tag = t; T.used.add(t); T.on = true; return t;
 }
+// numéros peut-être déjà écrits : colis rescanné, arrêt supprimé ou déplacé, livraison commencée, ou numérotés il y a plus de 2 min
+const tagsMaybeWritten = () => tagCtx().on && (!!S.tagUse || Date.now() - (S.tagAt || 0) > 120000);
 function freezeTags() { const loc = ordered().filter(located), T = tagCtx(); let n = 0; for (const x of loc) if (!x.tag && tagFor(x, loc, T)) n++; return n; }
 const pkey = p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5);
 const svcOf = s => (Number(S.svc) || 0) * 60 + 30 * ((s.qty || 1) - 1);
@@ -1434,6 +1436,20 @@ function titleCase(t) {
 }
 const tokens = t => new Set(norm(t).split(' ').filter(Boolean));
 function tokenSim(a, b) { const A = tokens(a), B = tokens(b); if (!A.size || !B.size) return 0; let n = 0; for (const x of A) if (B.has(x)) n++; return n / Math.max(A.size, B.size); }
+// ressemblance de deux noms de rue, tolérante aux fautes (Malais ≈ Malhais) et aux mots « rue, chemin, de, la… »
+const GENERIC = new Set('rue r chemin ch avenue av boulevard bd allee all impasse imp place pl route rte sentier square cours quai voie passage lieu dit lieudit de du des la le les l d a au aux et sur en'.split(' '));
+const coreName = t => norm(t).split(' ').filter(w => w && !GENERIC.has(w) && !/^\d+$/.test(w)).join(' ');
+function dice(a, b) {
+  if (!a || !b) return 0; if (a === b) return 1;
+  const bg = t => { const m = new Map(); for (let i = 0; i < t.length - 1; i++) { const g = t.slice(i, i + 2); m.set(g, (m.get(g) || 0) + 1); } return m; };
+  const A = bg(a), B = bg(b); let both = 0, na = 0, nb = 0;
+  for (const v of A.values()) na += v; for (const v of B.values()) nb += v; for (const [g, v] of A) both += Math.min(v, B.get(g) || 0);
+  return na + nb ? 2 * both / (na + nb) : 0;
+}
+const streetSim = (a, b) => { const A = coreName(a), B = coreName(b); return A && B ? dice(A, B) : tokenSim(a, b); };
+// abréviations courantes tapées au clavier
+const ABBR = [[/\bste\b\.?/gi, 'sainte'], [/\bst\b\.?/gi, 'saint'], [/\bav\b\.?/gi, 'avenue'], [/\bbd\b\.?/gi, 'boulevard'], [/\bres\b\.?/gi, 'résidence'], [/\brte\b\.?/gi, 'route'], [/\bimp\b\.?/gi, 'impasse'], [/\bche?m\b\.?/gi, 'chemin'], [/\bpl\b\.?/gi, 'place'], [/\bfg\b\.?/gi, 'faubourg']];
+const expandQ = q => ABBR.reduce((t, [re, w]) => t.replace(re, w), String(q));
 // carnet : une seule clé par adresse (rue + commune), que l'arrêt vienne du scan ou de la recherche
 const mkeyOf = (street, city) => 'l:' + norm(street) + '|' + norm(city);
 const mkey = s => mkeyOf(stStreet(s), stCity(s));
@@ -1447,7 +1463,10 @@ if (store.get(MEMOV) !== 3) {
   for (const [k, v] of Object.entries(memo)) { if (!v || !v.label) continue; nm[k.startsWith('l:') ? k : mkeyOf(streetOf(v.label), cityOf(v.label))] = v; }
   memo = nm; memoSave(); store.set(MEMOV, 3);
 }
-const navTarget = s => { const m = memoGet(s); return m && m.park ? m.park : s; };
+const stKey = s => s.lat.toFixed(5) + ',' + s.lng.toFixed(5);
+const accOf = s => s && located(s) && s.acc && !s.acc.none && s.acc.k === stKey(s) ? s.acc : null;
+// le GPS va : à ta place mémorisée, sinon à ta place de la dernière fois, sinon à l'accès sur la bonne rue, sinon au repère
+const navTarget = s => { const m = memoGet(s); return m && m.park ? m.park : accOf(s) || s; };
 function navURL(app, p) {
   const ll = p.lat.toFixed(6) + ',' + p.lng.toFixed(6);
   if (app === 'gmaps') return isIOS ? `comgooglemaps://?daddr=${ll}&directionsmode=driving` : `https://www.google.com/maps/dir/?api=1&destination=${ll}&travelmode=driving`;
@@ -1579,6 +1598,9 @@ function computeFar() {
   const loc = S.stops.filter(s => located(s) && s.status === 'todo'); FAR = new Set();
   if (loc.length >= 5) { const c = { lat: median(loc.map(p => p.lat)), lng: median(loc.map(p => p.lng)) }; for (const s of loc) if (Core.hav(c, s) > 15000) FAR.add(s.id); }
   else if (S.start) for (const s of loc) if (Core.hav(S.start, s) > 45000) FAR.add(s.id);
+  // adresse tapée (pas scannée) dans une commune qui n'est pas la tienne : souvent la mauvaise suggestion choisie
+  const sec = sectorCities();
+  for (const s of loc) if (/^(search|paste|ocr)$/.test(s.src || '') && !s.sure && s.posSrc !== 'memo' && stCity(s) && !sec.has(ckey(stCity(s)))) FAR.add(s.id);
 }
 
 // ===================== réseau =====================
@@ -1611,8 +1633,66 @@ async function geocode(q, { limit = 6, auto = true, postcode = null, citycode = 
   setNet(true);
   return ((j && j.features) || []).filter(f => f && f.geometry && f.properties).map(f => {
     const p = f.properties;
-    return { label: p.label, lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], banId: p.id || null, score: p.score ?? 1, type: p.type || '', city: p.city || '', postcode: p.postcode || '', citycode: p.citycode || '', street: p.street || p.name || '' };
+    return { label: p.label, lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], banId: p.id || null, score: p.score ?? 1, type: p.type || '', city: p.city || '', postcode: p.postcode || '', citycode: p.citycode || '', street: p.street || p.name || '', hn: p.housenumber || '' };
   });
+}
+// numéro absent de la Base Adresse : on le place entre les numéros connus de la même rue (même côté pair/impair)
+async function nearNums(pt, street, citycode) {
+  const j = await getJSON(`${GEO}/reverse?lon=${pt.lng.toFixed(6)}&lat=${pt.lat.toFixed(6)}&type=housenumber&limit=10`, 8000);
+  const out = [];
+  for (const f of (j && j.features) || []) {
+    const p = f.properties || {}, n = parseInt(p.housenumber, 10);
+    if (!(n > 0) || !f.geometry || (citycode && p.citycode && p.citycode !== citycode) || streetSim(p.street || '', street) < .85) continue;
+    out.push({ n, suf: String(p.housenumber).replace(/^\d+\s*/, '').toLowerCase(), lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0] });
+  }
+  return out;
+}
+async function placeNumber(n, street, citycode, start) {
+  const known = new Map(); let pt = start;
+  for (let step = 0; step < 3; step++) {
+    for (const x of await nearNums(pt, street, citycode)) if (!known.has(x.n + x.suf)) known.set(x.n + x.suf, x);
+    const all = [...known.values()], ex = all.find(x => x.n === n && !x.suf) || all.find(x => x.n === n);
+    if (ex) return { lat: ex.lat, lng: ex.lng, how: 'exact' };
+    const side = all.filter(x => x.n % 2 === n % 2), pool = side.length ? side : all;
+    const lo = pool.filter(x => x.n < n).sort((a, b) => b.n - a.n)[0], hi = pool.filter(x => x.n > n).sort((a, b) => a.n - b.n)[0];
+    if (lo && hi) {
+      if (Core.hav(lo, hi) > 700) { const c = n - lo.n <= hi.n - n ? lo : hi; return { lat: c.lat, lng: c.lng, how: `près du ${c.n}` }; }
+      const t = (n - lo.n) / (hi.n - lo.n);
+      return { lat: lo.lat + (hi.lat - lo.lat) * t, lng: lo.lng + (hi.lng - lo.lng) * t, how: `entre le ${lo.n} et le ${hi.n}` };
+    }
+    const edge = lo || hi; if (!edge) return null;
+    if (step === 2 || pt === edge) return { lat: edge.lat, lng: edge.lng, how: `près du ${edge.n}` };
+    pt = edge; // on longe la rue vers le numéro cherché
+  }
+  return null;
+}
+async function refinePos(s, n, street, citycode, base) {
+  if (!(n > 0) || !street || !base) return;
+  let r = null;
+  try { r = await placeNumber(n, street, citycode, base); } catch (e) { return; }
+  if (!r || !byId(s.id) || s.posSrc === 'memo') return; // une position apprise ou corrigée à la main reste prioritaire
+  s.lat = r.lat; s.lng = r.lng;
+  if (r.how === 'exact') { s.approx = false; delete s.posHow; } else s.posHow = r.how;
+  save(); renderSoon();
+}
+const leadNum = t => { const m = /^\s*(\d{1,4})\b/.exec(t || ''); return m ? +m[1] : 0; };
+// communes du secteur : les tiennes, celles de ton ordre, celles des colis scannés
+const sectorRank = () => { const c = sectorCenter(), sec = sectorCities(); return x => sec.has(ckey(x.city || cityOf(x.label))) ? 0 : Core.hav(c, x) <= 25000 ? 1 : 2; };
+const bySector = r => { const rank = sectorRank(); return r.map((x, i) => [x, i]).sort((a, b) => rank(a[0]) - rank(b[0]) || a[1] - b[1]).map(a => a[0]); };
+function sectorCities() { const set = new Set([...DEPOT_ORDER, ...(S.cityOrder || [])].map(ckey)); for (const x of S.stops) if (x.src === 'code' && x.city) set.add(ckey(x.city)); return set; }
+// adresse tapée avec un numéro que la base ne connaît pas : on propose quand même « numéro + rue », placé au mieux
+const NUMQ = /^\s*(\d{1,4})\s*(bis|ter|quater|[a-d](?![a-zà-ÿ]))?[\s,]+(.+)$/i;
+function synthFrom(q, items) {
+  const m = NUMQ.exec(q); if (!m) return null;
+  const n = +m[1], suf = (m[2] || '').toLowerCase(), typed = m[3].replace(/\b\d{5}\b.*$/, '');
+  const sec = sectorCities(), inS = items.filter(x => x.type !== 'municipality' && sec.has(ckey(x.city || cityOf(x.label))));
+  const stName = x => x.street || streetOf(x.label).replace(/^\d+\s*(bis|ter|quater|[a-d])?\s+/i, '');
+  if (inS.some(x => x.type === 'housenumber' && parseInt(x.hn, 10) === n && String(x.hn).replace(/^\d+\s*/, '').toLowerCase() === suf && streetSim(stName(x), typed) >= .6)) return null;
+  let best = null;
+  for (const x of inS) { const sim = streetSim(stName(x), typed); if (sim >= .45 && (!best || sim > best.sim + .02 || (Math.abs(sim - best.sim) <= .02 && x.score > best.x.score))) best = { x, sim }; }
+  if (!best) return null;
+  const b = best.x, street = stName(b), city = b.city || cityOf(b.label);
+  return { label: `${n}${suf ? ' ' + suf : ''} ${street} ${b.postcode || ''} ${city}`.replace(/\s+/g, ' ').trim(), lat: b.lat, lng: b.lng, type: 'street', score: b.score, city, postcode: b.postcode, citycode: b.citycode, street, banId: null, hn: '', synth: { n, street, citycode: b.citycode } };
 }
 async function reverse(p) {
   try { const j = await getJSON(`${GEO}/reverse?lon=${p.lng.toFixed(6)}&lat=${p.lat.toFixed(6)}&limit=1`); const f = j && j.features && j.features[0]; return f ? f.properties.label : null; }
@@ -1680,6 +1760,82 @@ async function fetchRoute(pts, sig) {
   }
 }
 
+// ===================== GPS : arriver dans la bonne rue =====================
+// Le GPS se cale sur la route la plus proche du repère : parfois la rue d'à côté. On lui donne un point posé sur la bonne rue,
+// ou l'entrée de la résidence / de l'allée quand la fin du trajet est une voie sans nom.
+const bareStreet = s => stStreet(s).replace(/^\d+\s*(bis|ter|quater|[a-d])?\s+/i, '');
+async function osrmJSON(path) {
+  let last = null;
+  for (const base of OSRM) {
+    let j;
+    try { j = await getJSON(base + path, 9000); } catch (e) { last = e; continue; }
+    if (j && j.code === 'Ok') return j;
+    const e = new Error('osrm ' + (j && j.code)); e.code = (j && j.code) || 'bad'; throw e;
+  }
+  throw last || new Error('osrm');
+}
+async function computeAccess(s, from) {
+  const street = bareStreet(s), ll = p => p.lng.toFixed(6) + ',' + p.lat.toFixed(6);
+  const near = async () => {
+    if (!street) return null;
+    const n = await osrmJSON(`/nearest/v1/driving/${ll(s)}?number=8`);
+    const c = (n.waypoints || []).find(w => w.name && streetSim(w.name, street) >= .75 && w.distance <= 150);
+    return c ? { lat: c.location[1], lng: c.location[0], via: c.name, kind: 'rue' } : null;
+  };
+  const j = await osrmJSON(`/route/v1/driving/${ll(from)};${ll(s)}?overview=false&steps=true`);
+  const steps = ((((j.routes || [])[0] || {}).legs || [])[0] || {}).steps || [];
+  if (steps.length < 2) return null;
+  const arrive = steps[steps.length - 1], st = steps.slice(0, -1);
+  let k = st.length - 1, tail = 0;
+  while (k >= 0 && !st[k].name) { tail += st[k].distance || 0; k--; }
+  if (k < st.length - 1) { // le trajet finit sur une voie sans nom (résidence, allée privée, parking)
+    if (k < 0) return null;
+    const onStreet = await near(); if (onStreet) return onStreet; // la rue de l'adresse passe tout près : on vise elle
+    const L = st[k + 1].maneuver.location, p = { lat: L[1], lng: L[0] };
+    return Core.hav(p, s) <= 300 && tail <= 700 ? { lat: p.lat, lng: p.lng, via: st[k].name, kind: 'entree' } : null;
+  }
+  const last = st[st.length - 1];
+  if (street && last.name && streetSim(last.name, street) >= .6) { const L = arrive.maneuver.location; return { lat: L[1], lng: L[0], via: last.name, kind: 'rue' }; }
+  return await near();
+}
+const accQ = []; let accBusy = false;
+function prefetchAccess() { // l'arrêt en cours et les 2 suivants, un à la fois
+  if (net === false) return;
+  for (const s of ordered().filter(x => located(x) && x.status === 'todo').slice(0, 3)) if (!(s.acc && s.acc.k === stKey(s)) && !accQ.includes(s.id)) accQ.push(s.id);
+  pumpAccess();
+}
+async function pumpAccess() {
+  if (accBusy) return; accBusy = true;
+  try {
+    while (accQ.length) {
+      const s = byId(accQ.shift()); if (!s || !located(s) || s.status !== 'todo' || (s.acc && s.acc.k === stKey(s))) continue;
+      const loc = ordered().filter(located), i = loc.indexOf(s);
+      const from = s === curStop() && me && Date.now() - me.t < 120000 ? me : i > 0 ? loc[i - 1] : S.start;
+      if (!from) continue;
+      let a = null;
+      try { a = await computeAccess(s, from); } catch (e) { if (!e.code) { accQ.length = 0; break; } } // pas de réseau : on réessaiera
+      if (!byId(s.id) || !located(s)) continue;
+      s.acc = a ? Object.assign({ k: stKey(s) }, a) : { k: stKey(s), none: true };
+      save(); if (view === 'go' && s === curStop()) renderSoon();
+      await sleep(350);
+    }
+  } finally { accBusy = false; }
+}
+// ta place de la dernière fois : l'endroit où tu t'es arrêté près de l'adresse, retenu quand tu fais « Livré »
+function noteArrival(p) {
+  const c = curStop(); if (!c || c.arrival || (p.coords.accuracy || 99) > 40 || (p.coords.speed != null && p.coords.speed > 2)) return;
+  if (Date.now() - (p.timestamp || Date.now()) > 15000 || Core.hav(me, c) > 150) return;
+  c.arrival = { lat: me.lat, lng: me.lng, t: Date.now() }; save();
+}
+function learnPark(s) {
+  const a = s.arrival; if (!a || Date.now() - a.t > 30 * 60000) return;
+  const m0 = memoGet(s); if (m0 && m0.park && !m0.park.auto) return; // une place mémorisée à la main reste prioritaire
+  const m = memoEnsure(s); m.park = { lat: a.lat, lng: a.lng, t: Date.now(), auto: true };
+  const autos = Object.entries(memo).filter(([, v]) => v && v.park && v.park.auto && !v.note && !v.pos);
+  if (autos.length > 3000) for (const [k] of autos.sort((x, y) => (x[1].t || 0) - (y[1].t || 0)).slice(0, autos.length - 3000)) delete memo[k];
+  memoSave();
+}
+
 // ===================== photos (gardées sur le téléphone) =====================
 const PhotoDB = (() => {
   let dbp = null; const mem = new Map();
@@ -1694,9 +1850,21 @@ const PhotoDB = (() => {
   return {
     put: (id, b) => run('readwrite', s => s.put(b, id)).catch(() => { mem.set(id, b); }),
     get: id => mem.has(id) ? Promise.resolve(mem.get(id)) : run('readonly', s => s.get(id)).catch(() => null),
-    del: id => { mem.delete(id); return run('readwrite', s => s.delete(id)).catch(() => {}); }
+    del: id => { mem.delete(id); return run('readwrite', s => s.delete(id)).catch(() => {}); },
+    keys: () => run('readonly', s => s.getAllKeys()).catch(() => [])
   };
 })();
+// ménage : photos qui n'appartiennent plus à aucun arrêt (la mémoire du téléphone ne se remplit pas)
+setTimeout(async () => {
+  try {
+    if (Scan.on) return;
+    const used = new Set(S.stops.map(s => s.photo).filter(Boolean)), now = Date.now();
+    for (const k of (await PhotoDB.keys()) || []) {
+      const t = parseInt(String(k).slice(-8), 36); // l'heure est au bout de l'identifiant : on ne touche pas aux photos de moins d'une heure
+      if (!used.has(k) && String(k).startsWith('ph_') && t > 0 && now - t > 3600000) PhotoDB.del(k);
+    }
+  } catch (e) {}
+}, 8000);
 const purls = new Map();
 async function photoURL(id) {
   if (!id) return null; if (purls.has(id)) return purls.get(id);
@@ -1932,6 +2100,8 @@ async function locateStop(s) {
   const m = memoGet(s);
   if (m && m.pos && !learned) { s.lat = m.pos.lat; s.lng = m.pos.lng; s.posSrc = 'memo'; s.approx = false; }
   if (m && m.note && !s.note) { s.note = m.note; s.memo = true; }
+  if (s.approx && s.posSrc === 'ban' && leadNum(s.street)) await refinePos(s, leadNum(s.street), x.street || streetOf(x.label), x.citycode, x);
+  if (!byId(s.id)) return;
   mergeDup(s);
   return true;
 }
@@ -2036,7 +2206,8 @@ function onParcel(p, src, photoBlob) {
     // tournée optimisée : le colis déjà scanné affiche son numéro (à écrire dessus pour charger le camion dans l'ordre)
     const d = r.dup;
     if (d.status === 'todo' && located(d) && (d.tag || S.opt)) {
-      if (!d.tag) { freezeTags(); save(); renderSoon(); }
+      if (!d.tag) freezeTags();
+      S.tagUse = true; save(); renderSoon();
       const t = d.tag;
       if (t) {
         frameFx('hit'); beep('hit'); haptic();
@@ -2082,7 +2253,9 @@ async function ocrImage(full, crop, c128) {
   clearDemo(); S.opt = null;
   if (res && res.x) {
     const conf = res.x.type === 'housenumber' && res.x.score >= .75 && res.d < 30000 && res.c.role >= 0 && (!c128 || res.x.postcode === c128.cp);
-    const r = addStop(res.x, { verify: !conf, query: Label.query(res.c), photo, src: 'ocr', parcels: c128 ? [c128.parcel] : [] });
+    const syn = res.x.type !== 'housenumber' ? synthFrom(Label.query(res.c), [res.x]) : null;
+    const r = addStop(syn || res.x, { verify: !conf, query: Label.query(res.c), photo, src: 'ocr', parcels: c128 ? [c128.parcel] : [] });
+    if (syn && r.s) refinePos(r.s, syn.synth.n, syn.synth.street, syn.synth.citycode, syn);
     const s = r.s || r.dup;
     if (r.dup && photo && !r.dup.photo) r.dup.photo = photo; else if (r.dup && photo) dropPhoto(photo);
     Scan.count++; $('#sc-count').textContent = Scan.count;
@@ -2119,7 +2292,8 @@ async function fromFiles(files) {
 // ===================== actions sur la tournée =====================
 function addStop(x, extra = {}) {
   const precise = !x.type || x.type === 'housenumber';
-  const dup = precise && x.banId && S.stops.find(s => s.banId === x.banId && s.status === 'todo' && !s.approx);
+  const xk = /^\d/.test(streetOf(x.label)) ? mkeyOf(streetOf(x.label), cityOf(x.label)) : null;
+  const dup = (precise && x.banId && S.stops.find(s => s.banId === x.banId && s.status === 'todo' && !s.approx)) || (xk && S.stops.find(s => s.status === 'todo' && mkey(s) === xk));
   if (dup) { dup.qty = (dup.qty || 1) + 1; if (extra.parcels) dup.parcels = [...new Set([...(dup.parcels || []), ...extra.parcels])]; if (extra.note && !dup.note) dup.note = extra.note; return { dup }; }
   const s = { id: uid(), label: x.label, query: extra.query || x.label, lat: x.lat, lng: x.lng, banId: x.banId || null, verify: !!extra.verify, approx: !!x.type && x.type !== 'housenumber', status: 'todo', qty: 1, parcels: extra.parcels || [], note: extra.note || '', win: extra.win || null, photo: extra.photo || null, src: extra.src || '', posSrc: 'ban' };
   const m = memoGet(s);
@@ -2133,7 +2307,11 @@ function clearDemo() {
   S = Object.assign(def(), { time: S.time, svc: S.svc, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn, endMode: S.endMode === 'fixed' ? 'loop' : S.endMode });
   setMat(null); routeGeo = null; fitSig = '';
 }
-function addFromSearch(x) { clearDemo(); const r = addStop(x, { verify: false, src: 'search' }); S.opt = null; save(); render(); return r; }
+function addFromSearch(x) {
+  clearDemo(); const r = addStop(x, { verify: false, src: 'search' }); S.opt = null; save(); render();
+  if (x.synth && r.s) refinePos(r.s, x.synth.n, x.synth.street, x.synth.citycode, x);
+  return r;
+}
 function setStart(x) { clearDemo(); S.start = { label: x.label, lat: x.lat, lng: x.lng }; S.opt = null; routeGeo = null; save(); render(); fillSettings(); toast('Dépôt enregistré', { kind: 'ok' }); }
 function setEnd(x) { S.end = { label: x.label, lat: x.lat, lng: x.lng }; S.opt = null; routeGeo = null; save(); render(); fillSettings(); toast('Arrivée enregistrée', { kind: 'ok' }); }
 function loadDemo(silent) {
@@ -2171,7 +2349,7 @@ async function importList() {
   const worker = async () => {
     while (next < lines.length) {
       const i = next++;
-      try { const r = await geocode(lines[i].addr, { limit: 3, auto: false }); res[i] = r.find(x => Core.hav(sectorCenter(), x) < 40000) || r[0] || null; }
+      try { const r = bySector(await geocode(expandQ(lines[i].addr), { limit: 5, auto: false })); res[i] = synthFrom(lines[i].addr, r) || r.find(x => Core.hav(sectorCenter(), x) < 40000) || r[0] || null; }
       catch (e) { res[i] = null; failed++; }
       done++; busy.set(`${done} sur ${lines.length}`, done / lines.length);
     }
@@ -2186,7 +2364,8 @@ async function importList() {
     if (!x) { lost++; const s = { id: uid(), label: L.addr, query: L.addr, lat: null, lng: null, banId: null, verify: true, status: 'todo', qty: 1, parcels: [], note: L.note, win: L.win, photo: null, src: 'paste', posSrc: 'none' }; S.stops.push(s); S.order.push(s.id); return; }
     const verify = x.score < 0.6;
     if (verify) flagged++;
-    addStop(x, { query: L.addr, note: L.note, win: L.win, verify, src: 'paste' });
+    const r = addStop(x, { query: L.addr, note: L.note, win: L.win, verify, src: 'paste' });
+    if (x.synth && r.s) refinePos(r.s, x.synth.n, x.synth.street, x.synth.citycode, x);
   });
   $('#pa-t').value = ''; $('#pa-go').textContent = 'Ajouter';
   S.opt = null; save(); render(); show('prep');
@@ -2226,15 +2405,15 @@ async function optimize(fromHere = false) {
   }
   const todo = ordered().filter(s => located(s) && s.status === 'todo');
   if (todo.length < 2) { toast(todo.length ? 'Il ne reste qu’un arrêt' : 'Ajoute au moins 2 arrêts'); return; }
-  // colis déjà numérotés et chargés : on garde leur ordre, les nouveaux se glissent au meilleur endroit
-  let keep = false;
-  const fresh = todo.filter(s => !s.tag);
-  if (!fromHere && fresh.length < todo.length && tagCtx().on) {
-    const v = await ask('Tes colis sont déjà numérotés', fresh.length
-      ? `${plural(fresh.length, 'nouveau colis', 'nouveaux colis')} : l’appli le${fresh.length > 1 ? 's' : ''} place au meilleur endroit, sans toucher à l’ordre de ton camion.`
-      : 'Tout recalculer change l’ordre de livraison. Les numéros écrits sur les colis restent les mêmes.',
-      [{ label: fresh.length ? 'Garder mon ordre et placer les nouveaux' : 'Garder mon ordre', value: 'keep' }, { label: 'Tout recalculer', value: 'all' }]);
-    if (v === 'keep') keep = true; else if (v !== 'all') return;
+  // numéros figés dès l'optimisation : s'ils sont déjà écrits sur les colis, on garde l'ordre du camion
+  let keep = false, renum = !fromHere;
+  const fresh = todo.filter(s => !s.tag || s.reloc);
+  if (!fromHere && todo.some(s => s.tag) && tagsMaybeWritten()) {
+    const v = await ask('Tu as déjà écrit les numéros sur les colis ?', fresh.length
+      ? `Oui : tes numéros et l’ordre du camion restent, ${fresh.length > 1 ? `les ${fresh.length} colis ajoutés ou corrigés se glissent` : 'le colis ajouté ou corrigé se glisse'} au meilleur endroit${fresh.some(x => !x.tag) ? ' (nouveau numéro du genre 12b)' : ''}.`
+      : 'Oui : tes numéros et l’ordre du camion restent. Non : l’appli recalcule tout et renumérote 1, 2, 3…',
+      [{ label: 'Oui, garder mes numéros', value: 'keep' }, { label: 'Non, tout recalculer', value: 'all' }]);
+    if (v === 'keep') { keep = true; renum = false; } else if (v !== 'all') return;
   }
   const doneList = ordered().filter(s => located(s) && s.status !== 'todo');
   let origin = S.start;
@@ -2252,7 +2431,7 @@ async function optimize(fromHere = false) {
   catch (e) { M = Core.estimate(pts); M.src = 'est'; }
   cacheMatrix(pts, M);
   if (keep) {
-    const ix = new Map(pts.map((p, i) => [p, i])), D = M.dur, seq = todo.filter(s => s.tag), endI = end === 'loop' ? 0 : end === 'open' ? -1 : end;
+    const ix = new Map(pts.map((p, i) => [p, i])), D = M.dur, seq = todo.filter(s => s.tag && !s.reloc), endI = end === 'loop' ? 0 : end === 'open' ? -1 : end;
     for (const x of fresh) {
       const xi = ix.get(x); let best = seq.length, bc = Infinity;
       for (let j = 0; j <= seq.length; j++) {
@@ -2266,10 +2445,11 @@ async function optimize(fromHere = false) {
     const cs = seq.map(p => ckey(stCity(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
     S.opt = { src: M.src, base: opt, opt, at: Date.now(), manual: false, tw: false, group: !!S.group, blocks, communes, alts: null, pick: 'keep', seq: seqOf(seq), kept: fresh.length };
     S.order = [...doneList.map(s => s.id), ...seq.map(s => s.id), ...S.order.filter(id => !located(byId(id)))];
+    for (const x of S.stops) delete x.reloc;
     freezeTags(); routeGeo = null; save();
     busy.set('C’est prêt', 1, ''); await sleep(260); busy.hide();
     render();
-    toast(fresh.length ? plural(fresh.length, 'nouveau colis placé', 'nouveaux colis placés') + ' · ordre du camion gardé' : 'Ordre du camion gardé', { kind: 'ok' });
+    toast(fresh.length ? plural(fresh.length, 'colis placé', 'colis placés') + ' au mieux · ordre du camion gardé' : 'Ordre du camion gardé', { kind: 'ok' });
     return;
   }
   busy.set('Recherche du meilleur ordre…', .56);
@@ -2309,7 +2489,8 @@ async function optimize(fromHere = false) {
   const cs = optList.filter(p => p !== S.start && p !== S.end && p.id).map(p => ckey(stCity(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
   S.opt = { src: M.src, base, opt, at: Date.now(), manual: false, tw: tw.some(Boolean), group: !!S.group, blocks, communes, alts: cands, pick: pick.key, seq: pick.seq };
   S.order = [...doneList.map(s => s.id), ...optList.map(s => s.id), ...S.order.filter(id => !located(byId(id)))];
-  if (tagCtx().on) freezeTags(); // colis ajoutés après la numérotation : ils reçoivent leur numéro (12b…)
+  if (renum) { for (const x of S.stops) { delete x.tag; delete x.reloc; } S.tagAt = Date.now(); S.tagUse = false; S.tagGone = []; } // nouvelle numérotation 1, 2, 3… dans l'ordre de la tournée
+  freezeTags(); // sinon : les colis ajoutés après coup reçoivent leur numéro (12b…), les autres gardent le leur
   routeGeo = null; save();
   const gain = base.travel - opt.travel;
   busy.set('C’est prêt', 1, gain > 90 ? '−' + dur(gain) : ''); await sleep(gain > 90 ? 700 : 260); busy.hide();
@@ -2385,16 +2566,27 @@ function seqOf(list) { const out = []; for (const p of list) { const c = stCity(
 // minutes de retard sur les créneaux pour un ordre donné
 function lateOf(origin, list, t0) { let t = t0, prev = origin, late = 0; for (const s of list) { t += leg(prev, s)[0]; if (s.win && s.win.b != null && t > s.win.b * 60) late += t - s.win.b * 60; t += svcOf(s); prev = s; } return late; }
 // prendre une des tournées comparées
-function applyAlt(key) {
+async function applyAlt(key) {
   const o = S.opt; if (!o || !o.alts || o.manual) return;
   const a = o.alts.find(x => x.key === key); if (!a || o.pick === key) return;
+  let renum = true;
+  if (tagsMaybeWritten()) {
+    const v = await ask('Tu as déjà écrit les numéros sur les colis ?', 'Oui : chaque colis garde son numéro. Non : l’appli renumérote 1, 2, 3… dans le nouvel ordre.', [{ label: 'Oui, garder mes numéros', value: 'keep' }, { label: 'Non, renuméroter', value: 'renum' }]);
+    if (!v) return; renum = v === 'renum';
+  }
   const todoIds = new Set(S.stops.filter(s => s.status === 'todo' && located(s)).map(s => s.id));
   const ids = a.ids.filter(id => todoIds.has(id)); if (ids.length !== todoIds.size) { toast('La tournée a changé : optimise à nouveau', { kind: 'warn' }); return; }
   const done = S.order.filter(id => { const x = byId(id); return x && located(x) && x.status !== 'todo'; });
   S.order = [...done, ...ids, ...S.order.filter(id => !located(byId(id)))];
-  if (tagCtx().on) freezeTags();
+  if (renum) { for (const x of S.stops) delete x.tag; S.tagAt = Date.now(); S.tagUse = false; S.tagGone = []; }
+  freezeTags();
   o.pick = key; o.opt = { travel: a.travel, dist: a.dist }; o.seq = a.seq; routeGeo = null; save(); render(); haptic();
   toast(a.label + ' : ' + a.seq.map(shortCity).join(' → '), { kind: 'ok' });
+}
+async function renumber() {
+  const v = await ask('Renuméroter les colis ?', 'Les numéros repartent de 1 dans l’ordre actuel de la tournée. Ceux déjà écrits sur les colis ne correspondront plus.', [{ label: 'Renuméroter', value: 'ok' }]);
+  if (v !== 'ok') return;
+  for (const x of S.stops) { delete x.tag; delete x.reloc; } S.tagAt = Date.now(); S.tagUse = false; S.tagGone = []; freezeTags(); save(); render(); toast('Colis renumérotés', { kind: 'ok' });
 }
 function pushHist() { S.hist.push({ order: S.order.slice(), st: S.stops.map(s => [s.id, s.status, s.doneAt || 0]) }); if (S.hist.length > 30) S.hist.shift(); }
 const curStop = () => ordered().find(s => located(s) && s.status === 'todo');
@@ -2424,9 +2616,9 @@ function goAction(g) {
   if (g === 'done' || g === 'fail' || g === 'later') {
     haptic();
     const apply = () => {
-      pushHist();
+      pushHist(); if (tagCtx().on) S.tagUse = true;
       if (g === 'later') S.order = S.order.filter(id => id !== s.id).concat(s.id);
-      else { s.status = g; s.doneAt = Date.now(); if (g === 'done') learnPos(s); }
+      else { s.status = g; s.doneAt = Date.now(); if (g === 'done') { learnPos(s); learnPark(s); } }
       save(); render();
       const c2 = $('#go .cur'); if (c2 && !reduced()) c2.classList.add('in');
       const sc = $('#sc-go'); if (sc.scrollTop > 0) sc.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' });
@@ -2440,13 +2632,13 @@ function rememberPark(s) {
   if (!navigator.geolocation) { toast('Position indisponible sur ce téléphone', { kind: 'warn' }); return; }
   toast('Je repère ta position…');
   navigator.geolocation.getCurrentPosition(p => {
-    const m = memoEnsure(s); m.park = { lat: p.coords.latitude, lng: p.coords.longitude, t: Date.now() }; memoSave(); render();
+    const m = memoEnsure(s); m.park = { lat: p.coords.latitude, lng: p.coords.longitude, t: Date.now(), auto: false }; memoSave(); render();
     toast('Place mémorisée : la prochaine fois, le GPS t’y emmène', { kind: 'ok' });
   }, () => toast('Position refusée ou indisponible', { kind: 'warn' }), { enableHighAccuracy: true, timeout: 12000, maximumAge: 20000 });
 }
 function watchMe() {
   if (meWatch != null || !navigator.geolocation) return;
-  meWatch = navigator.geolocation.watchPosition(p => { me = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; drawMe(); },
+  meWatch = navigator.geolocation.watchPosition(p => { me = { lat: p.coords.latitude, lng: p.coords.longitude, acc: p.coords.accuracy, t: Date.now() }; drawMe(); try { noteArrival(p); } catch (e) {} },
     () => { if (meWatch != null) { navigator.geolocation.clearWatch(meWatch); meWatch = null; } }, { enableHighAccuracy: true, maximumAge: 10000, timeout: 20000 });
 }
 
@@ -2464,7 +2656,7 @@ function fillStop() {
   if (s.photo) { ph.className = 'photo'; ph.innerHTML = `<img data-photo="${esc(s.photo)}" alt="Photo du colis"><div class="ph-act"><button type="button" data-st="photo-view">Agrandir</button><button type="button" data-st="photo">Reprendre</button><button type="button" data-st="photo-del">Supprimer</button></div>`; loadThumbs(ph); }
   else { ph.className = 'photo none'; ph.innerHTML = `<button type="button" class="ph-add" data-st="photo">${ico('camera')}Ajouter la photo du colis</button>`; }
   $('#st-street').textContent = ok || s.street ? stStreet(s) : (s.label || 'Adresse inconnue');
-  $('#st-city').textContent = (ok || s.city ? stCity(s) : 'Cherche la bonne adresse ci-dessous') + (s.posSrc === 'memo' ? ' · position corrigée' : s.approx ? ' · repère au milieu de la rue' : '');
+  $('#st-city').textContent = (ok || s.city ? stCity(s) : 'Cherche la bonne adresse ci-dessous') + (s.posSrc === 'memo' ? ' · position corrigée' : s.approx ? (s.posHow ? ` · numéro absent de la base, placé ${s.posHow}` : ' · repère au milieu de la rue') : '');
   $('#st-who').innerHTML = whoHTML(s) + (s.info ? `<p class="cur-info" style="margin-top:8px">${ico('info')}<span>${esc(s.info)}</span></p>` : '');
   const far = FAR.has(s.id);
   $('#st-warn').hidden = ok && !s.verify && !far && !s.approx;
@@ -2490,10 +2682,12 @@ function saveStop() {
   if (win && win.a != null && win.b != null && win.b <= win.a) { toast('Le créneau doit finir après son début', { kind: 'warn' }); return; }
   if (fixPick) {
     Object.assign(s, { label: fixPick.label, lat: fixPick.lat, lng: fixPick.lng, banId: fixPick.banId, verify: false, approx: !!fixPick.type && fixPick.type !== 'housenumber', pending: false, posSrc: 'ban', street: '', city: '' });
-    S.opt = null; routeGeo = null;
+    S.opt = null; routeGeo = null; delete s.posHow; if (s.tag) s.reloc = true;
+    if (fixPick.synth) refinePos(s, fixPick.synth.n, fixPick.synth.street, fixPick.synth.citycode, fixPick);
     const m = memoGet(s); if (m && m.note && !$('#st-note').value.trim()) $('#st-note').value = m.note;
     if (m && m.pos) { s.lat = m.pos.lat; s.lng = m.pos.lng; s.posSrc = 'memo'; s.approx = false; }
   } else if (s.verify && located(s)) s.verify = false;
+  s.sure = true; // vu et validé : plus d'alerte « commune pas à toi »
   s.win = win;
   s.qty = Math.max(1, Math.min(99, parseInt($('#st-qty').textContent, 10) || 1));
   s.note = $('#st-note').value.trim();
@@ -2508,12 +2702,13 @@ function saveStop() {
 }
 async function deleteStop() {
   const s = byId(editId); if (!s) return;
-  const v = await ask('Supprimer cet arrêt ?', located(s) ? stStreet(s) + ', ' + stCity(s) : s.label, [{ label: 'Supprimer', danger: true, value: 'ok' }]);
+  const v = await ask(s.tag && tagCtx().on ? `Supprimer l’arrêt n° ${s.tag} ?` : 'Supprimer cet arrêt ?', (located(s) ? stStreet(s) + ', ' + stCity(s) : s.label) + (s.tag && tagCtx().on ? '. Si seule l’adresse est fausse, corrige-la plutôt : le colis garde son numéro.' : ''), [{ label: 'Supprimer', danger: true, value: 'ok' }]);
   if (v !== 'ok') return;
   dropPhoto(s.photo);
   S.stops = S.stops.filter(x => x !== s); S.order = S.order.filter(id => id !== s.id);
-  if (S.opt) S.opt.manual = true;
-  routeGeo = null; save(); closeSheet('sh-stop'); render(); toast('Arrêt supprimé');
+  if (S.opt) S.opt.alts = null; // l'ordre reste bon ; les numéros des autres colis ne bougent pas
+  if (s.tag) { S.tagUse = true; S.tagGone = [...(S.tagGone || []), ...String(s.tag).split('/')]; }
+  routeGeo = null; save(); closeSheet('sh-stop'); render(); toast(s.tag && tagCtx().on ? `Arrêt supprimé · les autres numéros ne bougent pas` : 'Arrêt supprimé');
 }
 function moveStop(how) {
   const s = byId(editId); if (!s) return;
@@ -2525,6 +2720,7 @@ function moveStop(how) {
   else j = how === 'up' ? Math.max(0, i - 1) : Math.min(o.length, i + 1);
   o.splice(j, 0, s.id);
   if (S.opt) S.opt.manual = true;
+  if (tagCtx().on) S.tagUse = true;
   routeGeo = null; save(); render(); fillStop(); haptic();
 }
 function stAct(a) {
@@ -2594,7 +2790,7 @@ function rowHTML(s, num, sc, next) {
   const bits = [s.person, s.qty > 1 ? s.qty + ' colis' : '', s.note || s.info, s.win ? Core.winText(s.win) : ''].filter(Boolean);
   const sub = bits.join(' · ') || (ok || s.city ? stCity(s) : (s.query || 'Touche pour compléter'));
   const right = s.status === 'done' ? `<span class="stt ok">${s.doneAt ? clock(minutesOfDay(s.doneAt)) : 'Livré'}</span>` : s.status === 'fail' ? '<span class="stt ko">Absent</span>' : eta != null ? `<b class="eta${bad ? ' bad' : ''}">${clock(eta)}</b>` : '';
-  const flag = s.status !== 'todo' ? '' : s.pending ? '<span class="pill acc">Localisation…</span>' : !ok ? '<span class="pill bad">À placer</span>' : far ? '<span class="pill bad">Loin</span>' : s.verify ? '<span class="pill warn">À vérifier</span>' : bad ? '<span class="pill warn">Créneau</span>' : s.approx ? '<span class="pill">≈ rue</span>' : '';
+  const flag = s.status !== 'todo' ? '' : s.pending ? '<span class="pill acc">Localisation…</span>' : !ok ? '<span class="pill bad">À placer</span>' : far ? '<span class="pill bad">Loin</span>' : s.verify ? '<span class="pill warn">À vérifier</span>' : bad ? '<span class="pill warn">Créneau</span>' : s.approx ? `<span class="pill">${s.posHow ? '≈ n°' : '≈ rue'}</span>` : '';
   const title = ok || s.street ? stStreet(s) : (s.label || 'Adresse inconnue');
   return `<li class="row ${s.status}${ok ? '' : ' lost'}${next ? ' next' : ''}" data-id="${esc(s.id)}"><span class="num">${s.status === 'done' ? '✓' : ok ? esc(shownNum(s, num, TAGS)) : s.pending ? '…' : '?'}</span>${s.photo ? `<img class="thumb" data-photo="${esc(s.photo)}" alt="">` : ''}<span class="rt"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="rm">${right}${flag}</span></li>`;
 }
@@ -2623,7 +2819,7 @@ ${doneN ? `<div class="prog"><i style="width:${Math.round(doneN / Math.max(1, lo
   if (todo.length >= 2 && (!S.opt || S.opt.manual)) cta = `<button class="cta" data-act="opt"><span class="ci">${ico('bolt')}</span><span class="ct"><b>Optimiser la tournée</b><span>${S.opt && S.opt.manual ? 'Ordre retouché : recalcule' : presentC.length > 1 ? 'Compare 3 tournées sur les vraies routes' : 'Vrais temps de route'}</span></span>${ico('chev')}</button>`;
   else if (S.opt && !S.opt.manual && todo.length) {
     const dt = S.opt.base && S.opt.opt ? S.opt.base.travel - S.opt.opt.travel : 0, dd = S.opt.base && S.opt.opt ? S.opt.base.dist - S.opt.opt.dist : 0;
-    cta = `<div class="done-card"><span class="di">${ico('check')}</span><div><b>${dt > 90 ? `−${dur(dt)} et −${km(dd)}` : 'Tournée optimisée'}</b><span>${S.opt.kept != null ? (S.opt.kept ? `Ordre du camion gardé, ${plural(S.opt.kept, 'nouveau colis placé', 'nouveaux colis placés')} au mieux` : 'Ordre du camion gardé') : S.opt.alts && S.opt.alts.length > 1 && S.opt.seq ? `${esc(S.opt.seq.map(shortCity).join(' → '))}` : S.opt.blocks && S.opt.blocks === S.opt.communes && S.opt.communes > 1 ? `${S.opt.communes} communes, chacune d’un seul coup, sans aller-retour` : dt > 90 ? 'par rapport à l’ordre de départ' : S.opt.tw ? 'Ordre choisi pour tenir les créneaux' : 'Déjà dans le meilleur ordre'}${S.opt.src === 'osrm' ? '' : ' · estimé sans réseau'}</span></div><button class="link" data-act="opt">Refaire</button></div>
+    cta = `<div class="done-card"><span class="di">${ico('check')}</span><div><b>${dt > 90 ? `−${dur(dt)} et −${km(dd)}` : 'Tournée optimisée'}</b><span>${S.opt.kept != null ? (S.opt.kept ? `Ordre du camion gardé, ${plural(S.opt.kept, 'colis placé', 'colis placés')} au mieux` : 'Ordre du camion gardé') : S.opt.alts && S.opt.alts.length > 1 && S.opt.seq ? `${esc(S.opt.seq.map(shortCity).join(' → '))}` : S.opt.blocks && S.opt.blocks === S.opt.communes && S.opt.communes > 1 ? `${S.opt.communes} communes, chacune d’un seul coup, sans aller-retour` : dt > 90 ? 'par rapport à l’ordre de départ' : S.opt.tw ? 'Ordre choisi pour tenir les créneaux' : 'Déjà dans le meilleur ordre'}${S.opt.src === 'osrm' ? '' : ' · estimé sans réseau'}</span></div><button class="link" data-act="opt">Refaire</button></div>
 ${S.opt.alts && S.opt.alts.length > 1 ? cmpHTML(S.opt) : ''}
 <button class="cta go" data-act="start"><span class="ci">${ico('nav')}</span><span class="ct"><b>${doneN ? 'Reprendre la livraison' : 'Démarrer la livraison'}</b><span>${plural(todo.length, 'arrêt restant', 'arrêts restants')}</span></span>${ico('chev')}</button>`;
   }
@@ -2679,12 +2875,12 @@ function renderGo() {
   const nexts = loc.filter(s => s.status === 'todo' && s !== cur).slice(0, 5);
   el.innerHTML = goHead(done, loc.length, live.end) + `<div class="wrap">
 <article class="cur">${cur.photo ? `<button class="cur-photo" data-g="photo-view" aria-label="Agrandir la photo du colis"><img data-photo="${esc(cur.photo)}" alt="Photo du colis"><span class="zoom">${ico('expand')}</span></button>` : ''}
-<div class="cur-b"><div class="cur-tags"><span class="num lg">${esc(shownNum(cur, pos, TAGS))}</span><span class="cur-city">${esc(stCity(cur))}</span>${cur.win ? `<span class="pill${bad ? ' warn' : ''}">${esc(Core.winText(cur.win))}</span>` : ''}${cur.qty > 1 ? `<span class="pill acc">${cur.qty} colis</span>` : ''}${cur.verify ? '<span class="pill warn">À vérifier</span>' : ''}${cur.approx ? '<span class="pill">≈ rue</span>' : ''}</div>
+<div class="cur-b"><div class="cur-tags"><span class="num lg">${esc(shownNum(cur, pos, TAGS))}</span><span class="cur-city">${esc(stCity(cur))}</span>${cur.win ? `<span class="pill${bad ? ' warn' : ''}">${esc(Core.winText(cur.win))}</span>` : ''}${cur.qty > 1 ? `<span class="pill acc">${cur.qty} colis</span>` : ''}${cur.verify ? '<span class="pill warn">À vérifier</span>' : ''}${cur.approx ? `<span class="pill">${cur.posHow ? '≈ n°' : '≈ rue'}</span>` : ''}</div>
 <h2 class="cur-street">${esc(stStreet(cur))}</h2>
 ${whoHTML(cur)}
 ${cur.info ? `<p class="cur-info">${ico('info')}<span>${esc(cur.info)}</span></p>` : ''}
 ${cur.note ? `<p class="cur-note">${ico('note')}<span>${esc(cur.note)}</span></p>` : ''}
-${park ? `<p class="cur-park">${ico('park')}<span>Place mémorisée : le GPS t’y emmène</span></p>` : ''}
+${park ? `<p class="cur-park">${ico('park')}<span>${park.auto ? 'Ta place de la dernière fois : le GPS t’y emmène' : 'Place mémorisée : le GPS t’y emmène'}</span></p>` : accOf(cur) && accOf(cur).kind === 'entree' ? `<p class="cur-park">${ico('nav')}<span>Entrée par ${esc(accOf(cur).via)} : le GPS t’y emmène</span></p>` : ''}
 ${(cur.parcels || []).length ? `<div class="parcels">${cur.parcels.map(n => `<span>…${esc(n.slice(-4))}</span>`).join('')}</div>` : ''}
 ${e != null ? `<p class="cur-eta">Prévu vers ${clock(e)}</p>` : ''}
 ${navBlock(cur, false)}
@@ -2695,9 +2891,10 @@ ${S.hist.length ? `<button class="btn plain" data-g="undo" style="justify-self:c
 ${nexts.length ? `<h3 class="sec">Ensuite</h3><ul class="list">${nexts.map(s => rowHTML(s, loc.indexOf(s) + 1, live)).join('')}</ul>` : ''}
 </div>`;
   loadThumbs(el);
+  prefetchAccess();
 }
 function renderBook() {
-  const q = norm($('#bk-q').value), all = Object.entries(memo).filter(([k, v]) => v && v.label && memoKeep(v)).sort((a, b) => (b[1].t || 0) - (a[1].t || 0));
+  const q = norm($('#bk-q').value), all = Object.entries(memo).filter(([k, v]) => v && v.label && memoKeep(v) && (v.note || v.pos || (v.park && !v.park.auto))).sort((a, b) => (b[1].t || 0) - (a[1].t || 0));
   const items = all.filter(([, v]) => !q || norm(v.label + ' ' + (v.note || '')).includes(q));
   $('#bk-n').textContent = all.length ? plural(all.length, 'adresse retenue', 'adresses retenues') : 'Rien pour l’instant';
   $('#bk-list').innerHTML = items.length
@@ -2779,7 +2976,7 @@ function show(v) {
 function suggHTML(r) {
   const c = sectorCenter(), near = [], far = [];
   r.forEach((x, i) => { const d = Core.hav(c, x); (d <= 25000 ? near : far).push([x, i, d]); });
-  const li = ([x, i, d]) => `<li><button type="button" data-i="${i}"><span class="si${d > 25000 ? ' far' : ''}">${ico('pin')}</span><span class="s2"><b>${esc(x.type === 'municipality' ? x.label : (streetOf(x.label) || x.label))}</b><span>${esc([x.type === 'municipality' ? 'commune' : cityOf(x.label), x.type && x.type !== 'housenumber' && x.type !== 'municipality' ? 'rue entière' : '', d > 25000 ? 'à ' + Math.round(d / 1000) + ' km' : ''].filter(Boolean).join(' · '))}</span></span></button></li>`;
+  const li = ([x, i, d]) => `<li><button type="button" data-i="${i}"><span class="si${d > 25000 ? ' far' : ''}">${ico('pin')}</span><span class="s2"><b>${esc(x.type === 'municipality' ? x.label : (streetOf(x.label) || x.label))}</b><span>${esc([x.type === 'municipality' ? 'commune' : cityOf(x.label), x.synth ? 'numéro pas dans la base, placé au mieux' : x.type && x.type !== 'housenumber' && x.type !== 'municipality' ? 'rue entière' : '', d > 25000 ? 'à ' + Math.round(d / 1000) + ' km' : ''].filter(Boolean).join(' · '))}</span></span></button></li>`;
   return near.map(li).join('') + (far.length ? `<li class="dhead">Plus loin</li>` + far.map(li).join('') : '');
 }
 function setupSearch(input, list, onPick, keep) {
@@ -2792,10 +2989,11 @@ function setupSearch(input, list, onPick, keep) {
     timer = setTimeout(async () => {
       const my = ++seq;
       try {
-        const r = await geocode(q, { limit: 7 });
+        const r = await geocode(expandQ(q), { limit: 10 });
         if (my !== seq) return;
-        // le secteur d'abord, puis le reste
-        const c = sectorCenter(); items = r.slice().sort((a, b) => (Core.hav(c, a) > 25000) - (Core.hav(c, b) > 25000));
+        // tes communes d'abord, puis le reste du coin, puis le reste de la France
+        items = bySector(r);
+        const syn = synthFrom(q, items); if (syn) items.unshift(syn);
         list.innerHTML = items.length ? suggHTML(items) : '<li class="none">Aucune adresse trouvée</li>';
       } catch (e) {
         if (my !== seq) return;
@@ -2825,9 +3023,11 @@ function doAct(a) {
     { label: 'Coller une liste d’adresses', value: 'paste' },
     { label: 'Importer des photos d’étiquettes', value: 'lib', now: () => { const f = $('#f-lib'); f.value = ''; f.click(); } },
     { label: 'Copier la liste des adresses', value: 'copy', now: copyList },
+    ...(tagCtx().on ? [{ label: 'Renuméroter les colis 1, 2, 3…', value: 'renum' }] : []),
     { label: 'Tournée d’exemple', value: 'demo' },
     { label: 'Nouvelle tournée', value: 'new', danger: true }
   ]).then(v => { if (v && v !== 'lib' && v !== 'copy') doAct(v); });
+  if (a === 'renum') return renumber();
   if (a === 'verify') { const s = ordered().find(x => x.status === 'todo' && !x.pending && (!located(x) || x.verify)); if (s) openStop(s.id); }
   if (a === 'far') { const s = ordered().find(x => FAR.has(x.id)); if (s) openStop(s.id); }
 }
