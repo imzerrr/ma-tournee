@@ -420,6 +420,10 @@ html[data-theme=light] .ab{color:#5b4bff}
 .sc-last.warn .li{background:rgba(255,176,32,.18);color:#ffb020}
 .sc-last.err .li{background:rgba(255,77,97,.18);color:#ff6b7c}
 .sc-last.wait .li{background:rgba(124,108,255,.2);color:#b9adff}
+.isdup .si{background:rgba(48,209,88,.18)!important;color:#30d158!important}
+.sdup{display:block;font-style:normal;font-size:12.5px;font-weight:700;color:#30d158;margin-top:2px}
+.row.flash{animation:rowflash 2.4s ease}
+@keyframes rowflash{0%,55%{background:rgba(155,107,255,.32)}100%{background:transparent}}
 .sc-last.stop .li{background:linear-gradient(120deg,#9b6bff,#2e8bff);color:#fff;font:800 22px/1 var(--round)}
 .sc-last div{flex:1;display:grid;min-width:0}
 .sc-last b{font-size:16px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
@@ -2345,6 +2349,24 @@ function clearDemo() {
   S = Object.assign(def(), { time: S.time, svc: S.svc, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn, endMode: S.endMode === 'fixed' ? 'loop' : S.endMode });
   setMat(null); routeGeo = null; fitSig = '';
 }
+// adresse déjà dans la tournée ? (même numéro, même rue — même écrite autrement : « RES » / « Résidence » —, même commune)
+const numKey = t => { const m = /^\s*(\d{1,4})\s*(bis|ter|quater|[a-z](?![a-zà-ÿ]))?/i.exec(t || ''); return m ? m[1] + (m[2] || '').toLowerCase() : ''; };
+function sameAddr(x) {
+  if (!x || x.type === 'municipality') return null;
+  const st = streetOf(x.label), nk = numKey(st), city = ckey(cityOf(x.label)), stx = expandQ(st), k = nk ? mkeyOf(st, cityOf(x.label)) : null;
+  const exact = S.stops.find(s => (k && (mkey(s) === k || s.aliasKey === k)) || (x.type === 'housenumber' && x.banId && s.banId === x.banId && !s.approx));
+  if (exact) return exact;
+  return S.stops.find(s => {
+    if (!nk || numKey(stStreet(s)) !== nk || ckey(stCity(s)) !== city) return false;
+    return dice(bareName(stx), bareName(expandQ(stStreet(s)))) >= .85; // « Rue du Moulin » ≠ « Chemin du Moulin », mais « RES » = « Résidence »
+  }) || null;
+}
+const bareName = t => norm(t).replace(/^\d+\s*(bis|ter|quater|[a-z](?![a-z]))?\s+/, '');
+function flashStop(s) {
+  const el = $(`#list .row[data-id="${CSS.escape(s.id)}"]`); if (!el) return;
+  el.scrollIntoView({ block: 'center', behavior: 'smooth' });
+  el.classList.remove('flash'); void el.offsetWidth; el.classList.add('flash'); setTimeout(() => el.classList.remove('flash'), 2400);
+}
 function addFromSearch(x) {
   clearDemo(); const r = addStop(x, { verify: false, src: 'search' }); S.opt = null; save(); render();
   if (x.synth && r.s) refinePos(r.s, x.synth.n, x.synth.street, x.synth.citycode, x, x.synth.letter);
@@ -2540,24 +2562,28 @@ async function optimize(fromHere = false) {
 // adresse au bord de sa commune, collée à la commune voisine (ex. Liberty Country Club : Thiverval-Grignon sur le papier,
 // à 300 m de la Vallée Yart de Saint-Germain) : pour l'ordre des communes, elle suit ses voisins
 function zoneGroups(groups, D) {
-  const n = groups.length, t = (i, j) => Math.min(D[i][j], D[j][i]), comp = new Array(n).fill(-1); let nc = 0;
-  for (let i = 0; i < n; i++) { // petits paquets d'adresses de la même commune, à moins de 2 min l'une de l'autre
+  const n = groups.length, t = (i, j) => Math.min(D[i][j], D[j][i]), comp = new Array(n).fill(-1), clusters = [];
+  for (let i = 0; i < n; i++) { // paquets d'adresses de la même commune, à moins de 2 min l'une de l'autre
     if (!groups[i] || comp[i] >= 0) continue;
-    const stack = [i]; comp[i] = nc;
-    while (stack.length) { const a = stack.pop(); for (let b = 0; b < n; b++) if (comp[b] < 0 && groups[b] === groups[i] && t(a, b) <= 120) { comp[b] = nc; stack.push(b); } }
-    nc++;
+    const mem = [i], stack = [i]; comp[i] = clusters.length;
+    while (stack.length) { const a = stack.pop(); for (let b = 0; b < n; b++) if (comp[b] < 0 && groups[b] === groups[i] && t(a, b) <= 120) { comp[b] = clusters.length; stack.push(b); mem.push(b); } }
+    clusters.push(mem);
   }
   const out = groups.slice();
-  for (let c = 0; c < nc; c++) {
-    const mem = []; for (let i = 0; i < n; i++) if (comp[i] === c) mem.push(i);
-    if (mem.length > 3) continue; // un vrai quartier de la commune reste à sa place
-    let own = Infinity, oth = Infinity, og = '';
+  // les plus petits paquets d'abord ; un paquet rejoint la commune voisine seulement si elle est plus nombreuse autour de lui
+  // (le club rejoint les 3 adresses de la Vallée Yart, jamais l'inverse) et nettement plus proche que le reste de sa commune
+  for (const mem of clusters.filter(m => m.length <= 3).sort((a, b) => a.length - b.length)) {
+    const g = out[mem[0]]; let own = Infinity; const cnt = new Map(), near = new Map();
     for (const i of mem) for (let j = 0; j < n; j++) {
-      if (!groups[j] || comp[j] === c) continue;
+      if (!out[j] || mem.includes(j)) continue;
       const d = t(i, j);
-      if (groups[j] === groups[mem[0]]) { if (d < own) own = d; } else if (d < oth) { oth = d; og = groups[j]; }
+      if (out[j] === g) { if (d < own) own = d; continue; }
+      if (d <= 150) { cnt.set(out[j], (cnt.get(out[j]) || 0) + 1); near.set(out[j], Math.min(near.has(out[j]) ? near.get(out[j]) : Infinity, d)); }
     }
-    if (og && oth <= 240 && oth < own * .5) for (const i of mem) out[i] = og;
+    let h = '', hc = 0, hd = Infinity;
+    for (const [k, c] of cnt) if (c > hc || (c === hc && near.get(k) < hd)) { h = k; hc = c; hd = near.get(k); }
+    const need = own === Infinity ? mem.length + 1 : mem.length; // seule adresse de sa commune ce jour-là : il faut une vraie majorité autour
+    if (h && hc >= need && (own === Infinity || hd < own * .5)) for (const i of mem) out[i] = h;
   }
   return out;
 }
@@ -3047,10 +3073,11 @@ function show(v) {
 }
 
 // ===================== recherche d'adresse =====================
-function suggHTML(r) {
-  const c = sectorCenter(), near = [], far = [];
+function suggHTML(r, dupMark) {
+  const c = sectorCenter(), near = [], far = [], T = dupMark ? tagCtx() : null, loc = dupMark ? ordered().filter(located) : [];
+  const dupTxt = x => { const d = dupMark && sameAddr(x); if (!d) return ''; const n = located(d) ? shownNum(d, loc.indexOf(d) + 1, T) : ''; return d.status === 'done' ? 'déjà livrée' : `déjà dans ta tournée${n ? ' · n° ' + n : ''}`; };
   r.forEach((x, i) => { const d = Core.hav(c, x); (d <= 25000 ? near : far).push([x, i, d]); });
-  const li = ([x, i, d]) => `<li><button type="button" data-i="${i}"><span class="si${d > 25000 ? ' far' : ''}">${ico('pin')}</span><span class="s2"><b>${esc(x.type === 'municipality' ? x.label : (streetOf(x.label) || x.label))}</b><span>${esc([x.type === 'municipality' ? 'commune' : cityOf(x.label), x.synth ? 'numéro gardé, placé au plus juste' : x.type && x.type !== 'housenumber' && x.type !== 'municipality' ? 'rue entière' : '', d > 25000 ? 'à ' + Math.round(d / 1000) + ' km' : ''].filter(Boolean).join(' · '))}</span></span></button></li>`;
+  const li = ([x, i, d]) => { const dt = dupTxt(x); return `<li${dt ? ' class="isdup"' : ''}><button type="button" data-i="${i}"><span class="si${d > 25000 ? ' far' : ''}">${ico(dt ? 'check' : 'pin')}</span><span class="s2"><b>${esc(x.type === 'municipality' ? x.label : (streetOf(x.label) || x.label))}</b><span>${esc([x.type === 'municipality' ? 'commune' : cityOf(x.label), x.synth ? 'numéro gardé, placé au plus juste' : x.type && x.type !== 'housenumber' && x.type !== 'municipality' ? 'rue entière' : '', d > 25000 ? 'à ' + Math.round(d / 1000) + ' km' : ''].filter(Boolean).join(' · '))}</span>${dt ? `<em class="sdup">${esc(dt)}</em>` : ''}</span></button></li>`; };
   return near.map(li).join('') + (far.length ? `<li class="dhead">Plus loin</li>` + far.map(li).join('') : '');
 }
 function setupSearch(input, list, onPick, keep) {
@@ -3069,7 +3096,7 @@ function setupSearch(input, list, onPick, keep) {
         // tes communes d'abord, puis le reste du coin, puis le reste de la France
         items = bySector(r);
         const syn = synthFrom(q0 || q, items, bld); if (syn) items.unshift(syn);
-        list.innerHTML = items.length ? suggHTML(items) : '<li class="none">Aucune adresse trouvée</li>';
+        list.innerHTML = items.length ? suggHTML(items, input === $('#q')) : '<li class="none">Aucune adresse trouvée</li>';
       } catch (e) {
         if (my !== seq) return;
         items = []; list.innerHTML = `<li class="none">${net === false ? 'Pas de réseau : recherche impossible' : 'Recherche impossible pour le moment'}</li>`;
@@ -3147,7 +3174,20 @@ document.addEventListener('visibilitychange', () => { if (!Scan.on) return; if (
 const q = $('#q');
 q.addEventListener('focus', () => $('#q-box').classList.add('focus'));
 $('#q-x').addEventListener('click', () => { q.value = ''; $('#q-x').hidden = true; $('#q-res').innerHTML = ''; q.focus(); });
-setupSearch(q, $('#q-res'), x => {
+setupSearch(q, $('#q-res'), async x => {
+  const d = sameAddr(x);
+  if (d) { // déjà rentrée : on demande, au lieu d'ajouter un colis en douce
+    q.blur();
+    const loc = ordered().filter(located), n = located(d) ? shownNum(d, loc.indexOf(d) + 1, tagCtx()) : '';
+    const what = `${n ? 'N° ' + n + ' · ' : ''}${stStreet(d)}, ${stCity(d)} · ${plural(d.qty || 1, 'colis')}`;
+    const v = await ask(d.status === 'done' ? 'Adresse déjà livrée' : 'Déjà dans ta tournée', d.status === 'done' ? `${what}, livrée. C’est un nouveau colis pour cette adresse ?` : `${what}. C’est un autre colis pour cette adresse ?`,
+      d.status === 'done' ? [{ label: 'Non, rien à ajouter', value: 'same' }, { label: 'Oui, nouvel arrêt', value: 'new' }]
+        : [{ label: 'Non, c’est le même colis', value: 'same' }, { label: 'Oui, ajouter un colis', value: 'add' }, ...(bareName(stStreet(d)) !== bareName(streetOf(x.label)) ? [{ label: 'C’est une autre adresse', value: 'new' }] : [])]);
+    if (v === 'add') { d.qty = (d.qty || 1) + 1; save(); render(); haptic(); toast(`${stStreet(d)} : ${d.qty} colis`, { kind: 'ok', ms: 1800 }); flashStop(d); }
+    else if (v === 'new') { const r = addFromSearch(x); haptic(); toast(`Ajouté : ${stStreet(r.s || r.dup)}`, { kind: 'ok', ms: 1800 }); }
+    else if (v === 'same') { toast(n ? `Déjà là : n° ${n}, rien n’est ajouté` : 'Déjà là, rien n’est ajouté', { ms: 1800 }); flashStop(d); }
+    return;
+  }
   const r = addFromSearch(x), s = r.s || r.dup; haptic();
   toast(r.dup ? `${stStreet(s)} : ${s.qty} colis` : `Ajouté : ${stStreet(s)}${s.memo ? ' (note du carnet)' : ''}`, { kind: 'ok', ms: 1800 });
   setTimeout(() => q.focus(), 0);
