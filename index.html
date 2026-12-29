@@ -1693,6 +1693,7 @@ async function refinePos(s, n, street, citycode, base, letter) {
   // numéro exact : il prend l'identifiant de CE numéro (deux numéros de la même rue ne fusionnent jamais)
   if (r.how === 'exact') { s.approx = false; s.banId = r.id || null; delete s.posHow; if (r.num && r.num !== String(n)) s.banNum = r.num; else delete s.banNum; }
   else { s.posHow = r.how; delete s.banNum; }
+  if (s.aliasKey && memo[s.aliasKey]) { memo[s.aliasKey].pos = { lat: s.lat, lng: s.lng, t: Date.now(), src: 'fix' }; memoSave(); }
   if (s.status === 'todo') mergeDup(s); // même numéro écrit autrement (« RES » / « Résidence ») : un seul arrêt
   save(); renderSoon();
 }
@@ -2052,7 +2053,7 @@ function addParcel(p) {
   const street = titleCase(p.street), city = titleCase(p.city);
   const info = [p.comment, ...(p.extra || []).filter(x => COMPLEMENT.test(x))].map(titleCaseSoft).filter(Boolean).join(' · ');
   const k = mkeyOf(street, city);
-  const same = S.stops.find(x => x.status === 'todo' && mkey(x) === k);
+  const same = S.stops.find(x => x.status === 'todo' && (mkey(x) === k || x.aliasKey === k)); // même étiquette qu'une adresse déjà corrigée : même arrêt
   if (same) {
     same.parcels.push(p.parcel); same.qty = Math.max(same.qty || 1, same.parcels.length);
     if (!same.phone && p.phone) same.phone = p.phone;
@@ -2101,7 +2102,8 @@ function pickBest(r, s) {
   for (const x of r) {
     const xc = ckey(x.city || cityOf(x.label)), cityOk = !!city && (xc === city || xc.includes(city) || city.includes(xc));
     const cand = x.type === 'housenumber' ? streetOf(x.label) : (x.street || streetOf(x.label));
-    const sim = Math.max(tokenSim(st, cand), streetSim(stx, cand));
+    // on compare le vrai nom de la rue (« Thiverval » ≠ « la Ferme ») : « 2 route de » en commun ne suffit pas
+    const sim = coreName(stx) && coreName(cand) ? streetSim(stx, cand) : tokenSim(st, cand);
     const sc = x.score + (cityOk ? .4 : -.6) + sim * .5 + (x.type === 'housenumber' ? .15 : 0);
     if (!best || sc > best.sc) best = { x, sc, cityOk, sim };
   }
@@ -2120,7 +2122,10 @@ async function locateStop(s) {
   } catch (e) { if (!e.status) return 'net'; }
   if (!byId(s.id)) return;
   s.pending = false;
-  if (!best || (!best.cityOk && best.sim < .5)) { if (!located(s)) { s.verify = true; s.posSrc = 'none'; } return; }
+  // rue introuvable dans la base (ex. « 2 Route de Thiverval » : la base l'appelle « Route Saint Germain de la Grange ») :
+  // on ne pose pas le colis dans une autre rue de la commune, on te demande de corriger (et c'est retenu)
+  if (!best || (!best.cityOk && best.sim < .5) || best.sim < .35) { if (!located(s)) { s.verify = true; s.posSrc = 'none'; s.nostreet = !!best; } return; }
+  delete s.nostreet;
   const x = best.x, learned = s.posSrc === 'memo';
   s.banId = x.banId; s.approx = x.type !== 'housenumber';
   if (!s.approx) { s.label = x.label; s.street = streetOf(x.label); s.city = cityOf(x.label); }
@@ -2140,7 +2145,7 @@ async function locateStop(s) {
 }
 // deux colis à la même adresse = un seul arrêt
 function mergeDup(s) {
-  const o = S.stops.find(x => x !== s && x.status === 'todo' && s.status === 'todo' && ((s.banId && x.banId === s.banId && !s.approx && !x.approx) || mkey(x) === mkey(s)));
+  const o = S.stops.find(x => x !== s && x.status === 'todo' && s.status === 'todo' && ((s.banId && x.banId === s.banId && !s.approx && !x.approx) || mkey(x) === mkey(s) || (x.aliasKey && x.aliasKey === mkey(s)) || (s.aliasKey && s.aliasKey === mkey(x))));
   if (!o) return;
   o.parcels = [...new Set([...(o.parcels || []), ...(s.parcels || [])])];
   o.qty = Math.max((o.qty || 1) + (s.qty || 1), o.parcels.length);
@@ -2475,7 +2480,7 @@ async function optimize(fromHere = false) {
       seq.splice(best, 0, x);
     }
     const endK = end === 'loop' ? origin : end === 'open' ? null : pts[end], st = seqStats(origin, seq, endK), opt = { travel: st.travel, dist: st.dist };
-    const cs = seq.map(p => ckey(stCity(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
+    const cs = seq.map(p => ckey(zoneOf(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
     S.opt = { src: M.src, base: opt, opt, at: Date.now(), manual: false, tw: false, group: !!S.group, blocks, communes, alts: null, pick: 'keep', seq: seqOf(seq), kept: fresh.length };
     S.order = [...doneList.map(s => s.id), ...seq.map(s => s.id), ...S.order.filter(id => !located(byId(id)))];
     for (const x of S.stops) delete x.reloc;
@@ -2490,7 +2495,9 @@ async function optimize(fromHere = false) {
   const t0 = fromHere ? minutesOfDay(Date.now()) * 60 : toMin(S.time) * 60;
   const tw = pts.map((p, i) => (i > 0 && i !== end && p.win) ? { a: p.win.a != null ? p.win.a * 60 : null, b: p.win.b != null ? p.win.b * 60 : null } : null);
   const svc = pts.map((p, i) => (i === 0 || i === end) ? 0 : svcOf(p));
-  const groups = pts.map((p, i) => (i === 0 || i === end) ? '' : ckey(stCity(p)));
+  const groups0 = pts.map((p, i) => (i === 0 || i === end) ? '' : ckey(stCity(p))), groups = zoneGroups(groups0, M.dur);
+  const zname = {}; pts.forEach((p, i) => { if (groups0[i] && !zname[groups0[i]]) zname[groups0[i]] = stCity(p); });
+  pts.forEach((p, i) => { if (!groups0[i]) return; if (groups[i] !== groups0[i]) p.zone = zname[groups[i]] || p.zone; else delete p.zone; });
   const n = todo.length, budgetMs = n <= 30 ? 900 : n <= 80 ? 2000 : n <= 150 ? 3000 : 4000;
   const endP = end === 'loop' ? origin : end === 'open' ? null : pts[end];
   // tournées comparées : le plus rapide (l'appli choisit l'ordre des communes), ton ordre, et ce même ordre dans l'autre sens
@@ -2519,7 +2526,7 @@ async function optimize(fromHere = false) {
   const pick = (S.orderOn && cands.find(c => c.key === 'mine')) || cands.reduce((a, b) => (score(b) < score(a) - 30 ? b : a));
   const entry = S.stops.filter(s => todo.includes(s)), optList = pick.ids.map(byId);
   const base = seqStats(origin, entry, endP), opt = { travel: pick.travel, dist: pick.dist };
-  const cs = optList.filter(p => p !== S.start && p !== S.end && p.id).map(p => ckey(stCity(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
+  const cs = optList.filter(p => p !== S.start && p !== S.end && p.id).map(p => ckey(zoneOf(p))), blocks = cs.filter((c, k) => !k || c !== cs[k - 1]).length, communes = new Set(cs).size;
   S.opt = { src: M.src, base, opt, at: Date.now(), manual: false, tw: tw.some(Boolean), group: !!S.group, blocks, communes, alts: cands, pick: pick.key, seq: pick.seq };
   S.order = [...doneList.map(s => s.id), ...optList.map(s => s.id), ...S.order.filter(id => !located(byId(id)))];
   if (renum) { for (const x of S.stops) { delete x.tag; delete x.reloc; } S.tagAt = Date.now(); S.tagUse = false; S.tagGone = []; } // nouvelle numérotation 1, 2, 3… dans l'ordre de la tournée
@@ -2530,6 +2537,31 @@ async function optimize(fromHere = false) {
   render();
   toast(M.src === 'osrm' ? (fromHere ? 'Suite recalculée' : 'Tournée optimisée') : 'Optimisée sans réseau (estimation)', { kind: M.src === 'osrm' ? 'ok' : 'warn' });
 }
+// adresse au bord de sa commune, collée à la commune voisine (ex. Liberty Country Club : Thiverval-Grignon sur le papier,
+// à 300 m de la Vallée Yart de Saint-Germain) : pour l'ordre des communes, elle suit ses voisins
+function zoneGroups(groups, D) {
+  const n = groups.length, t = (i, j) => Math.min(D[i][j], D[j][i]), comp = new Array(n).fill(-1); let nc = 0;
+  for (let i = 0; i < n; i++) { // petits paquets d'adresses de la même commune, à moins de 2 min l'une de l'autre
+    if (!groups[i] || comp[i] >= 0) continue;
+    const stack = [i]; comp[i] = nc;
+    while (stack.length) { const a = stack.pop(); for (let b = 0; b < n; b++) if (comp[b] < 0 && groups[b] === groups[i] && t(a, b) <= 120) { comp[b] = nc; stack.push(b); } }
+    nc++;
+  }
+  const out = groups.slice();
+  for (let c = 0; c < nc; c++) {
+    const mem = []; for (let i = 0; i < n; i++) if (comp[i] === c) mem.push(i);
+    if (mem.length > 3) continue; // un vrai quartier de la commune reste à sa place
+    let own = Infinity, oth = Infinity, og = '';
+    for (const i of mem) for (let j = 0; j < n; j++) {
+      if (!groups[j] || comp[j] === c) continue;
+      const d = t(i, j);
+      if (groups[j] === groups[mem[0]]) { if (d < own) own = d; } else if (d < oth) { oth = d; og = groups[j]; }
+    }
+    if (og && oth <= 240 && oth < own * .5) for (const i of mem) out[i] = og;
+  }
+  return out;
+}
+const zoneOf = p => p.zone || stCity(p);
 // rangs des communes selon l'ordre choisi ; une commune absente de la liste se place juste après la plus proche
 function cityRanks(pts, groups, list) {
   const present = [...new Set(groups.filter(Boolean))];
@@ -2595,7 +2627,7 @@ function saveOrder() {
   if (changed) toast('Enregistré : optimise pour l’appliquer', { kind: 'ok' });
 }
 // communes dans l'ordre de passage (noms affichés)
-function seqOf(list) { const out = []; for (const p of list) { const c = stCity(p); if (c && (!out.length || ckey(out[out.length - 1]) !== ckey(c))) out.push(c); } return out; }
+function seqOf(list) { const out = []; for (const p of list) { const c = zoneOf(p); if (c && (!out.length || ckey(out[out.length - 1]) !== ckey(c))) out.push(c); } return out; }
 // minutes de retard sur les créneaux pour un ordre donné
 function lateOf(origin, list, t0) { let t = t0, prev = origin, late = 0; for (const s of list) { t += leg(prev, s)[0]; if (s.win && s.win.b != null && t > s.win.b * 60) late += t - s.win.b * 60; t += svcOf(s); prev = s; } return late; }
 // prendre une des tournées comparées
@@ -2693,7 +2725,7 @@ function fillStop() {
   $('#st-who').innerHTML = whoHTML(s) + (s.info ? `<p class="cur-info" style="margin-top:8px">${ico('info')}<span>${esc(s.info)}</span></p>` : '');
   const far = FAR.has(s.id);
   $('#st-warn').hidden = ok && !s.verify && !far && !s.approx;
-  $('#st-warn-t').textContent = !ok ? (s.pending ? 'Recherche de la position en cours…' : 'Adresse pas trouvée : tape-la ci-dessous, ou place le repère sur la carte.')
+  $('#st-warn-t').textContent = !ok ? (s.pending ? 'Recherche de la position en cours…' : s.nostreet ? `« ${stStreet(s)} » n’existe pas dans la Base Adresse. Tape la bonne adresse ci-dessous ou place le repère : ce sera retenu pour les prochains colis écrits pareil.` : 'Adresse pas trouvée : tape-la ci-dessous, ou place le repère sur la carte.')
     : far ? 'Cette adresse est très loin des autres : vérifie la commune.'
     : s.verify ? 'Adresse à vérifier : regarde la photo, corrige si besoin, puis touche OK.'
     : 'Le numéro n’existe pas dans la Base Adresse : le repère est au milieu de la rue. Place-le sur la maison, ce sera retenu.';
@@ -2714,12 +2746,20 @@ function saveStop() {
   const win = a || b ? { a: a ? toMin(a) : null, b: b ? toMin(b) : null } : null;
   if (win && win.a != null && win.b != null && win.b <= win.a) { toast('Le créneau doit finir après son début', { kind: 'warn' }); return; }
   if (fixPick) {
+    // étiquette corrigée à la main : la prochaine étiquette écrite pareil ira directement au bon endroit
+    const aliasKey = s.src === 'code' && s.street ? mkey(s) : null, aliasLabel = s.label;
     Object.assign(s, { label: fixPick.label, lat: fixPick.lat, lng: fixPick.lng, banId: fixPick.banId, verify: false, approx: !!fixPick.type && fixPick.type !== 'housenumber', pending: false, posSrc: 'ban', street: '', city: '' });
     S.opt = null; routeGeo = null; delete s.posHow; if (s.tag) s.reloc = true;
     if (fixPick.synth) refinePos(s, fixPick.synth.n, fixPick.synth.street, fixPick.synth.citycode, fixPick, fixPick.synth.letter);
     delete s.banNum;
     const m = memoGet(s); if (m && m.note && !$('#st-note').value.trim()) $('#st-note').value = m.note;
     if (m && m.pos) { s.lat = m.pos.lat; s.lng = m.pos.lng; s.posSrc = 'memo'; s.approx = false; }
+    delete s.nostreet; delete s.zone;
+    if (aliasKey && aliasKey !== mkey(s)) {
+      s.aliasKey = aliasKey;
+      const ma = memo[aliasKey] || (memo[aliasKey] = { label: aliasLabel, t: Date.now() });
+      ma.pos = { lat: s.lat, lng: s.lng, t: Date.now(), src: 'fix' }; ma.alias = s.label; memoSave();
+    } else delete s.aliasKey;
   } else if (s.verify && located(s)) s.verify = false;
   s.sure = true; // vu et validé : plus d'alerte « commune pas à toi »
   s.win = win;
@@ -2822,7 +2862,7 @@ function rowHTML(s, num, sc, next) {
   const ok = located(s), eta = sc && ok && s.status === 'todo' ? sc.eta[s.id] : null, far = FAR.has(s.id);
   const bad = eta != null && s.win && ((s.win.b != null && eta > s.win.b) || (s.win.a != null && eta < s.win.a));
   const bits = [s.person, s.qty > 1 ? s.qty + ' colis' : '', s.note || s.info, s.win ? Core.winText(s.win) : ''].filter(Boolean);
-  const sub = bits.join(' · ') || (ok || s.city ? stCity(s) : (s.query || 'Touche pour compléter'));
+  const sub = s.zone && ok ? [stCity(s) + ' (juste à côté)', ...bits].join(' · ') : bits.join(' · ') || (ok || s.city ? stCity(s) : (s.query || 'Touche pour compléter'));
   const right = s.status === 'done' ? `<span class="stt ok">${s.doneAt ? clock(minutesOfDay(s.doneAt)) : 'Livré'}</span>` : s.status === 'fail' ? '<span class="stt ko">Absent</span>' : eta != null ? `<b class="eta${bad ? ' bad' : ''}">${clock(eta)}</b>` : '';
   const flag = s.status !== 'todo' ? '' : s.pending ? '<span class="pill acc">Localisation…</span>' : !ok ? '<span class="pill bad">À placer</span>' : far ? '<span class="pill bad">Loin</span>' : s.verify ? '<span class="pill warn">À vérifier</span>' : bad ? '<span class="pill warn">Créneau</span>' : s.approx ? `<span class="pill">${s.posHow ? '≈ n°' : '≈ rue'}</span>` : '';
   const title = ok || s.street ? stStreet(s) : (s.label || 'Adresse inconnue');
@@ -2872,7 +2912,7 @@ ${S.opt.alts && S.opt.alts.length > 1 ? cmpHTML(S.opt) : ''}
   const flush = () => { if (!buf.length) return; html += `<section><h3 class="ghead"><b>${esc(cur)}</b><span>${plural(cnt, 'arrêt')}</span></h3><ul class="list">${buf.join('')}</ul></section>`; buf = []; cnt = 0; };
   for (const s of all) {
     const ok = located(s); if (ok) n++;
-    const city = ok || s.city ? (stCity(s) || 'Autres') : 'À compléter';
+    const city = ok || s.city ? (zoneOf(s) || 'Autres') : 'À compléter';
     if (city !== cur) { flush(); cur = city; }
     buf.push(rowHTML(s, ok ? n : null, sc, s === nextS && !!S.opt && !S.opt.manual)); cnt++;
   }
