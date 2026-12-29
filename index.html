@@ -420,6 +420,7 @@ html[data-theme=light] .ab{color:#5b4bff}
 .sc-last.warn .li{background:rgba(255,176,32,.18);color:#ffb020}
 .sc-last.err .li{background:rgba(255,77,97,.18);color:#ff6b7c}
 .sc-last.wait .li{background:rgba(124,108,255,.2);color:#b9adff}
+.ishist .si{background:rgba(124,108,255,.18)!important;color:#b9adff!important}
 .isdup .si{background:rgba(48,209,88,.18)!important;color:#30d158!important}
 .sdup{display:block;font-style:normal;font-size:12.5px;font-weight:700;color:#30d158;margin-top:2px}
 .row.flash{animation:rowflash 2.4s ease}
@@ -663,6 +664,7 @@ html[data-theme=light] .ab{color:#5b4bff}
    <div class="cells">
     <button class="cell" type="button" data-act="new" style="color:var(--red)">Effacer la tournée</button>
     <button class="cell" type="button" id="se-clear-memo" style="color:var(--red)">Vider le carnet d’adresses</button>
+    <button class="cell" type="button" id="se-clear-hist" style="color:var(--red)">Oublier les adresses déjà eues</button>
    </div>
    <p class="ghint" style="margin-top:0">ImApp, version 3. Adresses : Base Adresse Nationale (IGN). Itinéraires : OSRM, contributeurs OpenStreetMap. Codes des étiquettes : ZXing. Texte : Tesseract. Tout reste sur ce téléphone.</p>
   </div>
@@ -1281,6 +1283,8 @@ if (!Array.isArray(S.cityOrder)) { S.cityOrder = DEPOT_ORDER.slice(); S.orderOn 
 if (!Array.isArray(S.hist)) S.hist = []; if (!NAVS[S.nav]) S.nav = null;
 for (const s of S.stops) { if (!Array.isArray(s.parcels)) s.parcels = []; if (s.pending && s.lat != null) s.pending = false; }
 let memo = store.get(MEMO) || {};
+const HISTK = 'mt-hist-v1';
+let addrHist = store.get(HISTK) || {}; // adresses déjà eues (sans les noms des clients)
 let mat = null, matIdx = null, net = null, view = 'prep', map = null, layers = null, routeGeo = null, routeBusy = '', fitSig = '';
 let editId = null, fixPick = null, me = null, meWatch = null, meMarker = null, centerOnMe = false, photoFor = null, memoKey = null, pickFor = null;
 let FAR = new Set();
@@ -1461,6 +1465,37 @@ function memoGet(s) { return memo[mkey(s)] || (s.banId && memo['b:' + s.banId]) 
 function memoEnsure(s) { const k = mkey(s); if (!memo[k]) memo[k] = { label: s.label, t: Date.now() }; memo[k].label = s.label; memo[k].t = Date.now(); return memo[k]; }
 const memoSave = () => store.set(MEMO, memo);
 const memoKeep = m => !!(m && (m.note || m.park || m.pos));
+// adresses déjà eues : proposées dès les premières lettres, même sans réseau
+function histSave() {
+  if (store.set(HISTK, addrHist)) return;
+  const ks = Object.keys(addrHist).sort((a, b) => (addrHist[a].t || 0) - (addrHist[b].t || 0)); // téléphone plein : on oublie les plus anciennes
+  ks.slice(0, Math.ceil(ks.length / 3)).forEach(k => delete addrHist[k]); store.set(HISTK, addrHist);
+}
+function histAdd(s, delivered) {
+  if (!s || !located(s) || S.demo || s.posSrc === 'none') return;
+  const st = stStreet(s), city = stCity(s); if (!st || !city) return;
+  const k = mkeyOf(st, city), h = addrHist[k] || (addrHist[k] = { n: 0 });
+  Object.assign(h, { street: st, city, cp: s.cp || ((s.label || '').match(/\b(\d{5})\b/) || [])[1] || h.cp || '', lat: s.lat, lng: s.lng, ty: s.approx ? 'street' : 'housenumber', banId: s.banId || null, t: Date.now() });
+  if (delivered) h.n = (h.n || 0) + 1;
+  const ks = Object.keys(addrHist);
+  if (ks.length > 1500) ks.sort((a, b) => (addrHist[a].t || 0) - (addrHist[b].t || 0)).slice(0, ks.length - 1500).forEach(x => delete addrHist[x]);
+  histSave();
+}
+function histFind(q) {
+  const toks = norm(expandQ(q)).split(' ').filter(Boolean); if (!toks.length) return [];
+  const num = /^\d+$/.test(toks[0]) ? toks[0] : null, words = num ? toks.slice(1) : toks;
+  if (!num && words.join('').length < 2) return [];
+  const now = Date.now(), out = [];
+  for (const h of Object.values(addrHist)) {
+    if (!h || !h.street || h.lat == null) continue;
+    const st = norm(expandQ(h.street)), hn = (st.match(/^(\d+)/) || [])[1] || '';
+    if (num && !hn.startsWith(num)) continue;
+    const hw = (st.replace(/^\d+\s*(bis|ter|quater|[a-z](?![a-z]))?\s*/, '') + ' ' + norm(h.city || '')).split(' ');
+    if (!words.every(w => hw.some(x => x.startsWith(w)))) continue; // chaque mot tapé = début d'un mot de l'adresse
+    out.push([(num && hn === num ? 2 : 0) + Math.min(1, (h.n || 0) / 5) + (now - (h.t || 0) < 7 * 864e5 ? .5 : 0), h]);
+  }
+  return out.sort((a, b) => b[0] - a[0]).slice(0, 4).map(([, h]) => ({ label: `${h.street} ${h.cp || ''} ${h.city}`.replace(/\s+/g, ' ').trim(), lat: h.lat, lng: h.lng, type: h.ty || 'housenumber', score: 1, city: h.city, postcode: h.cp || '', citycode: null, street: h.street.replace(/^\d+\s*(bis|ter|quater|[a-z](?![a-zà-ÿ]))?\s+/i, ''), banId: h.banId || null, hn: '', hist: { n: h.n || 0 } }));
+}
 // ancien carnet (clés v2) -> nouvelles clés
 if (store.get(MEMOV) !== 3) {
   const nm = {};
@@ -2369,6 +2404,7 @@ function flashStop(s) {
 }
 function addFromSearch(x) {
   clearDemo(); const r = addStop(x, { verify: false, src: 'search' }); S.opt = null; save(); render();
+  if (r.s) histAdd(r.s, false);
   if (x.synth && r.s) refinePos(r.s, x.synth.n, x.synth.street, x.synth.citycode, x, x.synth.letter);
   return r;
 }
@@ -2391,7 +2427,7 @@ async function askDemo() {
   loadDemo(false); show('prep');
 }
 async function newTour() {
-  const v = await ask('Nouvelle tournée', 'Tous les arrêts et leurs photos seront effacés. Ton dépôt, tes réglages et ton carnet sont gardés.', [{ label: 'Tout effacer', danger: true, value: 'ok' }]);
+  const v = await ask('Nouvelle tournée', 'Tous les arrêts et leurs photos seront effacés. Ton dépôt, tes réglages, ton carnet et tes adresses déjà eues sont gardés.', [{ label: 'Tout effacer', danger: true, value: 'ok' }]);
   if (v !== 'ok') return;
   for (const s of S.stops) if (s.photo) dropPhoto(s.photo);
   const keep = { start: S.demo ? Object.assign({}, DEPOT) : S.start, endMode: S.endMode, end: S.end, time: S.time, svc: S.svc, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn };
@@ -2709,7 +2745,7 @@ function goAction(g) {
     const apply = () => {
       pushHist(); if (tagCtx().on) S.tagUse = true;
       if (g === 'later') S.order = S.order.filter(id => id !== s.id).concat(s.id);
-      else { s.status = g; s.doneAt = Date.now(); if (g === 'done') { learnPos(s); learnPark(s); } }
+      else { s.status = g; s.doneAt = Date.now(); if (g === 'done') { learnPos(s); learnPark(s); } histAdd(s, g === 'done'); }
       save(); render();
       const c2 = $('#go .cur'); if (c2 && !reduced()) c2.classList.add('in');
       const sc = $('#sc-go'); if (sc.scrollTop > 0) sc.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' });
@@ -2785,6 +2821,8 @@ function saveStop() {
       s.aliasKey = aliasKey;
       const ma = memo[aliasKey] || (memo[aliasKey] = { label: aliasLabel, t: Date.now() });
       ma.pos = { lat: s.lat, lng: s.lng, t: Date.now(), src: 'fix' }; ma.alias = s.label; memoSave();
+      // l'étiquette telle qu'elle est écrite sera aussi proposée quand tu la tapes, au bon endroit
+      addrHist[aliasKey] = Object.assign(addrHist[aliasKey] || { n: 0 }, { street: streetOf(aliasLabel), city: cityOf(aliasLabel), cp: (aliasLabel.match(/\b(\d{5})\b/) || [])[1] || '', lat: s.lat, lng: s.lng, ty: 'housenumber', banId: null, t: Date.now() }); histSave();
     } else delete s.aliasKey;
   } else if (s.verify && located(s)) s.verify = false;
   s.sure = true; // vu et validé : plus d'alerte « commune pas à toi »
@@ -3077,16 +3115,18 @@ function suggHTML(r, dupMark) {
   const c = sectorCenter(), near = [], far = [], T = dupMark ? tagCtx() : null, loc = dupMark ? ordered().filter(located) : [];
   const dupTxt = x => { const d = dupMark && sameAddr(x); if (!d) return ''; const n = located(d) ? shownNum(d, loc.indexOf(d) + 1, T) : ''; return d.status === 'done' ? 'déjà livrée' : `déjà dans ta tournée${n ? ' · n° ' + n : ''}`; };
   r.forEach((x, i) => { const d = Core.hav(c, x); (d <= 25000 ? near : far).push([x, i, d]); });
-  const li = ([x, i, d]) => { const dt = dupTxt(x); return `<li${dt ? ' class="isdup"' : ''}><button type="button" data-i="${i}"><span class="si${d > 25000 ? ' far' : ''}">${ico(dt ? 'check' : 'pin')}</span><span class="s2"><b>${esc(x.type === 'municipality' ? x.label : (streetOf(x.label) || x.label))}</b><span>${esc([x.type === 'municipality' ? 'commune' : cityOf(x.label), x.synth ? 'numéro gardé, placé au plus juste' : x.type && x.type !== 'housenumber' && x.type !== 'municipality' ? 'rue entière' : '', d > 25000 ? 'à ' + Math.round(d / 1000) + ' km' : ''].filter(Boolean).join(' · '))}</span>${dt ? `<em class="sdup">${esc(dt)}</em>` : ''}</span></button></li>`; };
+  const li = ([x, i, d]) => { const dt = dupTxt(x); return `<li${dt ? ' class="isdup"' : x.hist ? ' class="ishist"' : ''}><button type="button" data-i="${i}"><span class="si${d > 25000 ? ' far' : ''}">${ico(dt ? 'check' : x.hist ? 'clock' : 'pin')}</span><span class="s2"><b>${esc(x.type === 'municipality' ? x.label : (streetOf(x.label) || x.label))}</b><span>${esc([x.type === 'municipality' ? 'commune' : cityOf(x.label), x.hist ? (x.hist.n ? 'déjà livrée ' + plural(x.hist.n, 'fois', 'fois') : 'déjà eue') : x.synth ? 'numéro gardé, placé au plus juste' : x.type && x.type !== 'housenumber' && x.type !== 'municipality' ? 'rue entière' : '', d > 25000 ? 'à ' + Math.round(d / 1000) + ' km' : ''].filter(Boolean).join(' · '))}</span>${dt ? `<em class="sdup">${esc(dt)}</em>` : ''}</span></button></li>`; };
   return near.map(li).join('') + (far.length ? `<li class="dhead">Plus loin</li>` + far.map(li).join('') : '');
 }
 function setupSearch(input, list, onPick, keep) {
   let timer = 0, seq = 0, items = [];
   input.addEventListener('input', () => {
     clearTimeout(timer);
-    const q = input.value.trim();
-    if (input === $('#q')) $('#q-x').hidden = !input.value;
-    if (q.length < 3) { items = []; list.innerHTML = ''; return; }
+    const q = input.value.trim(), main = input === $('#q');
+    if (main) $('#q-x').hidden = !input.value;
+    const hq = main ? histFind(q) : []; // tes adresses déjà eues : tout de suite, sans attendre le réseau
+    if (q.length < 3) { seq++; items = hq; list.innerHTML = hq.length ? suggHTML(items, main) : ''; return; }
+    if (hq.length) { items = hq.slice(); list.innerHTML = suggHTML(items, main); }
     timer = setTimeout(async () => {
       const my = ++seq;
       try {
@@ -3096,9 +3136,11 @@ function setupSearch(input, list, onPick, keep) {
         // tes communes d'abord, puis le reste du coin, puis le reste de la France
         items = bySector(r);
         const syn = synthFrom(q0 || q, items, bld); if (syn) items.unshift(syn);
-        list.innerHTML = items.length ? suggHTML(items, input === $('#q')) : '<li class="none">Aucune adresse trouvée</li>';
+        if (hq.length) { const hk = new Set(hq.map(h => mkeyOf(streetOf(h.label), cityOf(h.label)))); items = [...hq, ...items.filter(x => !hk.has(mkeyOf(streetOf(x.label), cityOf(x.label))))]; }
+        list.innerHTML = items.length ? suggHTML(items, main) : '<li class="none">Aucune adresse trouvée</li>';
       } catch (e) {
         if (my !== seq) return;
+        if (hq.length) { items = hq; list.innerHTML = suggHTML(items, main) + `<li class="none">${net === false ? 'Pas de réseau : seulement tes adresses déjà eues' : 'Recherche impossible pour le moment : tes adresses déjà eues'}</li>`; return; }
         items = []; list.innerHTML = `<li class="none">${net === false ? 'Pas de réseau : recherche impossible' : 'Recherche impossible pour le moment'}</li>`;
       }
     }, 160);
@@ -3223,6 +3265,7 @@ $('#se-svc-m').addEventListener('click', () => { S.svc = Math.max(0, (Number(S.s
 $('#se-svc-p').addEventListener('click', () => { S.svc = Math.min(30, (Number(S.svc) || 0) + 1); save(); fillSettings(); render(); });
 $('#se-group').addEventListener('change', e => { S.group = e.target.checked; S.opt = S.opt && !S.opt.manual ? null : S.opt; save(); render(); });
 $('#se-sound').addEventListener('change', e => { S.sound = e.target.checked; save(); if (S.sound) { unlockAudio(); beep('hit'); } });
+$('#se-clear-hist').addEventListener('click', async () => { const v = await ask('Oublier les adresses déjà eues ?', 'Elles ne seront plus proposées quand tu tapes une adresse.', [{ label: 'Oublier', danger: true, value: 'ok' }]); if (v !== 'ok') return; addrHist = {}; histSave(); toast('Adresses oubliées'); });
 $('#se-clear-memo').addEventListener('click', async () => { const v = await ask('Vider le carnet ?', 'Notes, places et positions corrigées seront effacées.', [{ label: 'Vider le carnet', danger: true, value: 'ok' }]); if (v !== 'ok') return; memo = {}; memoSave(); render(); toast('Carnet vidé'); });
 // carnet
 $('#bk-q').addEventListener('input', renderBook);
@@ -3242,6 +3285,14 @@ try { matchMedia('(prefers-color-scheme: light)').addEventListener('change', () 
 
 applyTheme();
 if (!saved || (S.demo && S.demoV !== DEMO_V)) loadDemo(true); else { save(); render(); }
+// 1re fois : on part des adresses de la tournée en cours et des positions déjà corrigées du carnet
+if (!Object.keys(addrHist).length && !S.demo) {
+  try {
+    for (const s of S.stops) histAdd(s, s.status === 'done');
+    for (const [k, m] of Object.entries(memo)) if (m && m.pos && m.label && !addrHist[k] && streetOf(m.label)) addrHist[k] = { street: streetOf(m.label), city: cityOf(m.label), cp: (m.label.match(/\b(\d{5})\b/) || [])[1] || '', lat: m.pos.lat, lng: m.pos.lng, ty: 'housenumber', banId: null, t: m.t || Date.now(), n: 0 };
+    histSave();
+  } catch (e) {}
+}
 geocode('paris', { limit: 1, bias: false }).then(() => pumpLocate()).catch(() => {});
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(() => { if (S.stops.some(s => s.pending) && !locRunning) { if (net === false) geocode('paris', { limit: 1, bias: false }).then(() => pumpLocate()).catch(() => {}); else pumpLocate(); } }, 20000);
