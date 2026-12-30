@@ -1475,6 +1475,12 @@ function dice(a, b) {
   return na + nb ? 2 * both / (na + nb) : 0;
 }
 const streetSim = (a, b) => { const A = coreName(a), B = coreName(b); return A && B ? dice(A, B) : tokenSim(a, b); };
+// la base raccourcit souvent les noms de personnes : « Rue Ludwig van Beethoven » = « Rue Beethoven », « Allée Jean Moulin » = « Allée Moulin »
+const subSim = (a, b) => {
+  const A = coreName(a).split(' ').filter(Boolean), B = coreName(b).split(' ').filter(Boolean); if (!A.length || !B.length) return 0;
+  const [sh, lg] = A.length <= B.length ? [A, B] : [B, A];
+  return sh.some(w => w.length >= 5) && lg.length - sh.length <= 3 && sh.every(w => lg.includes(w)) ? .7 : 0;
+};
 // abréviations courantes tapées au clavier
 const ABBR = [[/\bste\b\.?/gi, 'sainte'], [/\bst\b\.?/gi, 'saint'], [/\bav\b\.?/gi, 'avenue'], [/\bbd\b\.?/gi, 'boulevard'], [/\bres\b\.?/gi, 'résidence'], [/\brte\b\.?/gi, 'route'], [/\bimp\b\.?/gi, 'impasse'], [/\bche?m\b\.?/gi, 'chemin'], [/\bpl\b\.?/gi, 'place'], [/\bfg\b\.?/gi, 'faubourg']];
 const expandQ = q => ABBR.reduce((t, [re, w]) => t.replace(re, w), String(q));
@@ -1760,6 +1766,43 @@ async function geocode(q, { limit = 6, auto = true, postcode = null, citycode = 
     const p = f.properties;
     return { label: p.label, lat: f.geometry.coordinates[1], lng: f.geometry.coordinates[0], banId: p.id || null, score: p.score ?? 1, type: p.type || '', city: p.city || '', postcode: p.postcode || '', citycode: p.citycode || '', street: p.street || p.name || '', hn: p.housenumber || '' };
   });
+}
+// commune de ton secteur nommée, mais rue introuvable telle quelle : on cherche dans cette commune, mot par mot
+// (« 23 rue ludwig van beethoven villiers » → la base n'a que « 23 Rue Beethoven », Villiers-Saint-Frédéric)
+const ccCache = {};
+async function cityCodeOf(name) {
+  const k = ckey(name); if (ccCache[k]) return ccCache[k];
+  const m = (await geocode(name, { limit: 3, auto: false, type: 'municipality' })).find(x => ckey(x.city) === k);
+  return m && m.citycode ? (ccCache[k] = m.citycode) : null;
+}
+function namedSectorCity(q) {
+  const qk = ' ' + ckey(q) + ' ', names = [...new Set([...DEPOT_ORDER, ...(S.cityOrder || [])])];
+  let c = names.find(n => qk.includes(' ' + ckey(n) + ' '));
+  if (!c) { const w = names.filter(n => { const f = ckey(n).split(' ')[0]; return f.length >= 5 && f !== 'saint' && f !== 'sainte' && qk.includes(' ' + f + ' '); }); if (w.length === 1) c = w[0]; }
+  if (!c) return null;
+  // on retire la commune (et le code postal) pour garder la rue
+  const ck = ckey(c), f = ck.split(' ')[0];
+  let rest = qk.replace(' ' + ck + ' ', ' ').replace(/\b\d{5}\b/g, ' ');
+  if (rest === qk) rest = qk.replace(new RegExp(' ' + f + '( [a-z]+){0,3} *$'), ' ');
+  return { city: c, rest: rest.replace(/\s+/g, ' ').trim() };
+}
+async function sectorRescue(q, items) {
+  const nc = namedSectorCity(q); if (!nc || !nc.rest) return [];
+  const ck = ckey(nc.city), typed = nc.rest;
+  const good = x => (x.type === 'housenumber' || x.type === 'street') && ckey(x.city) === ck;
+  if (items.some(x => good(x) && Math.max(streetSim(typed, x.street || streetOf(x.label)), subSim(typed, x.street || streetOf(x.label))) >= .6)) return [];
+  const cc = await cityCodeOf(nc.city); if (!cc) return [];
+  const num = (typed.match(/^\d+/) || [''])[0], words = coreName(typed).split(' ').filter(w => w.length >= 4 && !/^\d+$/.test(w)).sort((a, b) => b.length - a.length).slice(0, 3);
+  const qs = [typed, ...words.map(w => `${num} ${w}`.trim())];
+  const res = await Promise.all(qs.map(t => geocode(expandQ(t), { limit: 5, citycode: cc }).catch(() => [])));
+  const out = [], seen = new Set();
+  for (const x of res.flat()) {
+    if (!good(x) || seen.has(x.label)) continue;
+    const cand = x.street || streetOf(x.label);
+    if (Math.max(streetSim(typed, cand), subSim(typed, cand)) < .6) continue;
+    seen.add(x.label); out.push(x);
+  }
+  return out.sort((a, b) => (b.type === 'housenumber') - (a.type === 'housenumber'));
 }
 // numéro absent de la Base Adresse : on le place entre les numéros connus de la même rue (même côté pair/impair)
 async function nearNums(pt, street, citycode) {
@@ -2228,7 +2271,7 @@ function pickBest(r, s) {
     const xc = ckey(x.city || cityOf(x.label)), cityOk = !!city && (xc === city || xc.includes(city) || city.includes(xc));
     const cand = x.type === 'housenumber' ? streetOf(x.label) : (x.street || streetOf(x.label));
     // on compare le vrai nom de la rue (« Thiverval » ≠ « la Ferme ») : « 2 route de » en commun ne suffit pas
-    const sim = coreName(stx) && coreName(cand) ? streetSim(stx, cand) : tokenSim(st, cand);
+    const sim = coreName(stx) && coreName(cand) ? Math.max(streetSim(stx, cand), subSim(stx, cand)) : tokenSim(st, cand);
     const sc = x.score + (cityOk ? .4 : -.6) + sim * .5 + (x.type === 'housenumber' ? .15 : 0);
     if (!best || sc > best.sc) best = { x, sc, cityOk, sim };
   }
@@ -2243,6 +2286,7 @@ async function locateStop(s) {
       // commune exacte par son code INSEE (évite de confondre Villiers et Neauphle, qui partagent le 78640)
       const mun = (await geocode(s.city, { limit: 1, auto: false, postcode: s.cp || null, type: 'municipality' }))[0];
       if (mun && mun.citycode) { const b2 = pickBest(await geocode(expandQ(`${s.street} ${s.city}`), { limit: 5, auto: false, citycode: mun.citycode }), s); if (b2 && (!best || b2.sc > best.sc)) best = b2; }
+      if (mun && mun.citycode && (!best || !best.cityOk || best.sim < .5)) { const num = leadNum(s.street) || '', ws = coreName(expandQ(s.street)).split(' ').filter(w => w.length >= 4 && !/^\d+$/.test(w)).sort((a, b) => b.length - a.length).slice(0, 3); for (const w of ws) { const b3 = pickBest(await geocode(`${num} ${w}`.trim(), { limit: 5, auto: false, citycode: mun.citycode }), s); if (b3 && b3.cityOk && b3.sim >= .5 && (!best || b3.sc > best.sc)) best = b3; } }
     }
   } catch (e) { if (!e.status) return 'net'; }
   if (!byId(s.id)) return;
@@ -3295,8 +3339,11 @@ function setupSearch(input, list, onPick, keep) {
       const my = ++seq;
       try {
         const bld = bldOf(q), q0 = bld ? q.replace(BLD, ' ').replace(/\s+/g, ' ').trim() : q;
-        const r = await geocode(expandQ(q0 || q), { limit: 10 });
+        let r = await geocode(expandQ(q0 || q), { limit: 10 });
         if (my !== seq) return;
+        const rs = await sectorRescue(q0 || q, r).catch(() => []);
+        if (my !== seq) return;
+        if (rs.length) r = rs.concat(r.filter(x => !rs.some(y => y.label === x.label)));
         // tes communes d'abord, puis le reste du coin, puis le reste de la France
         items = bySector(r);
         const syn = synthFrom(q0 || q, items, bld); if (syn) items.unshift(syn);
