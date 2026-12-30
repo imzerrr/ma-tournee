@@ -253,14 +253,18 @@ html[data-theme=dark] #map .leaflet-tile-pane{filter:invert(1) hue-rotate(195deg
 .who b{font-size:17px;font-weight:650;display:flex;align-items:center;gap:7px}
 .who b .i{color:var(--label2)}
 .calls{display:flex;gap:8px;margin-left:auto}
-.calls a{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:20px;background:rgba(47,227,155,.14);color:var(--green)}
-.calls a.sms{background:rgba(124,108,255,.16);color:#a99cff}
+.calls a,.calls button{width:44px;height:44px;border-radius:14px;display:grid;place-items:center;font-size:20px;background:rgba(47,227,155,.14);color:var(--green);border:0;padding:0}
+.calls .sms{background:rgba(124,108,255,.16);color:#a99cff}
 .cur-note,.cur-park,.cur-info{margin:0;display:flex;gap:9px;align-items:flex-start;padding:10px 12px;border-radius:14px;background:var(--fill);font-size:15px}
 .cur-info{background:rgba(255,176,32,.12)}
 .cur-info .i{color:var(--orange)!important}
 .cur-park{background:rgba(46,139,255,.13)}
 .cur-note .i,.cur-park .i,.cur-info .i{font-size:18px;margin-top:1px;color:var(--label2)}
 .cur-park .i{color:#5aa6ff}
+.cur-walk{margin:0;display:flex;gap:9px;align-items:center;padding:10px 12px;border-radius:14px;background:rgba(47,227,155,.12);font-size:15px;line-height:1.35}
+.cur-walk .i{font-size:18px;color:var(--green);flex:none}
+.cur-walk .wn{display:inline-block;min-width:30px;padding:3px 7px;margin:1px 1px;border-radius:9px;background:var(--green);color:#04120c;font:800 14px/1.1 var(--round);text-align:center}
+.cur-walk small{color:var(--label2);font-size:13px}
 .parcels{display:flex;flex-wrap:wrap;gap:6px}
 .parcels span{font:700 13px/1 var(--round);padding:6px 9px;border-radius:9px;background:var(--fill);color:var(--label2);font-variant-numeric:tabular-nums}
 .cur-eta{margin:0;font-size:14px;color:var(--label2)}
@@ -273,9 +277,15 @@ html[data-theme=dark] #map .leaflet-tile-pane{filter:invert(1) hue-rotate(195deg
 .navchoose p{margin:2px 0 0;font-size:14px;color:var(--label2);text-align:center}
 .navchoose div{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:8px}
 .navchoose a{display:grid;place-items:center;min-height:54px;border-radius:15px;background:var(--grad);color:#fff;font-weight:800;font-size:15px;text-align:center;padding:4px;line-height:1.15}
-.dacts{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr);gap:10px}
-.dacts button{min-height:68px;border-radius:20px;font-size:17px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--bg2);border:1px solid var(--line2)}
-.dacts button:active{transform:scale(.97)}
+/* boutons d'action toujours sous le pouce : collés en bas de l'écran quand la fiche est longue
+   (le collage se fait au bord du contenu de .scroll, déjà décalé de la barre d'onglets + 34px : -18px = 16px au-dessus des onglets, au-dessus du bouton Scanner) */
+.dacts{display:grid;grid-template-columns:minmax(0,1.7fr) minmax(0,1fr) minmax(0,1fr);gap:10px;position:sticky;bottom:-18px;z-index:5}
+.dacts::before{content:'';position:absolute;z-index:-1;left:-16px;right:-16px;top:-12px;bottom:-16px;background:linear-gradient(rgba(7,7,11,0),var(--bg) 22%);pointer-events:none}
+html[data-theme=light] .dacts::before{background:linear-gradient(rgba(243,243,247,0),var(--bg) 22%)}
+.dacts>*{min-height:68px;border-radius:20px;font-size:17px;font-weight:800;display:flex;align-items:center;justify-content:center;gap:8px;background:var(--bg2);border:1px solid var(--line2);text-decoration:none;-webkit-user-select:none;user-select:none;-webkit-touch-callout:none}
+.dacts>*:active{transform:scale(.97)}
+.dacts .dl{display:grid;gap:2px;line-height:1.05;text-align:left;min-width:0}
+.dacts .dl small{font-size:12px;font-weight:700;opacity:.9;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
 .dacts .d-ok{background:linear-gradient(120deg,#16c784,#11b38f);color:#fff;font-size:19px;border:0;box-shadow:0 10px 26px rgba(22,199,132,.3)}
 .d-ok .i{font-size:24px;stroke-width:2.8}
 .dacts .d-ko{color:var(--orange)}
@@ -389,6 +399,13 @@ textarea.note{width:100%;border:1px solid var(--line);background:var(--bg2);bord
 .ab{display:block;width:100%;min-height:58px;font-size:19px;font-weight:600;color:#a99cff;border-top:1px solid var(--line)}
 html[data-theme=light] .ab{color:#5b4bff}
 .ab.danger{color:var(--red)}
+.st-stat{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.st-stat:empty{display:none}
+.st-stat .btn{min-height:50px}
+.st-stat .ok{color:var(--green)}
+.st-stat .ko{color:var(--orange)}
+.st-stat p{grid-column:1/-1;margin:0;text-align:center;font-size:14px;color:var(--label2)}
+a.ab{display:flex;align-items:center;justify-content:center;text-decoration:none;padding:0 12px;text-align:center}
 .ab.cancel{border:0;font-weight:800;background:var(--bg3);border-radius:18px;color:var(--label)}
 
 /* ---------- scanner ---------- */
@@ -613,6 +630,7 @@ html[data-theme=light] .ab{color:#5b4bff}
     <button type="button" data-st="mv-last"><svg class="i"><use href="#i-bottom"/></svg>En dernier</button>
    </div>
    <div id="st-go"></div>
+   <div class="st-stat" id="st-stat"></div>
    <button class="btn red wide" type="button" data-st="del"><svg class="i"><use href="#i-trash"/></svg>Supprimer l’arrêt</button>
   </div>
  </div>
@@ -648,7 +666,7 @@ html[data-theme=light] .ab{color:#5b4bff}
     <div class="cell" style="display:grid;gap:8px"><span>Fin de tournée</span><div class="seg" id="se-end"><button type="button" data-v="loop">Retour dépôt</button><button type="button" data-v="open">Dernier arrêt</button><button type="button" data-v="fixed">Autre adresse</button></div></div>
     <button class="cell" type="button" id="se-end-row" hidden><span class="cl"><b id="se-endaddr" style="font-weight:600"></b><span>Adresse d’arrivée</span></span><svg class="i chev"><use href="#i-chev"/></svg></button>
     <div class="cell"><span class="cl">Heure de départ</span><span class="cr"><input type="time" id="se-time"></span></div>
-    <div class="cell"><span class="cl">Temps par arrêt</span><span class="cr stepper"><button type="button" id="se-svc-m" aria-label="Moins">−</button><b id="se-svc"></b><button type="button" id="se-svc-p" aria-label="Plus">+</button></span></div>
+    <div class="cell"><span class="cl">Temps par arrêt<span id="se-svc-l"></span></span><span class="cr stepper"><button type="button" id="se-svc-m" aria-label="Moins">−</button><b id="se-svc"></b><button type="button" id="se-svc-p" aria-label="Plus">+</button></span></div>
     <button class="cell" type="button" id="se-order-b"><span class="cl"><b style="font-weight:600">Ordre des communes</b><span id="se-order"></span></span><svg class="i chev"><use href="#i-chev"/></svg></button>
     <label class="cell"><span class="cl">Commune par commune<span>Pas d’allers-retours entre villages. Les rues collées à la frontière (Villiers / Neauphle…) s’enchaînent quand même.</span></span><input type="checkbox" class="switch" id="se-group"></label>
    </div>
@@ -656,6 +674,7 @@ html[data-theme=light] .ab{color:#5b4bff}
    <p class="gtitle">Navigation et scan</p>
    <div class="cells">
     <div class="cell" style="display:grid;gap:8px"><span>GPS pour « Y aller »</span><div class="seg" id="se-nav"><button type="button" data-v="waze">Waze</button><button type="button" data-v="gmaps">Google Maps</button><button type="button" data-v="apple">Plans</button></div></div>
+    <label class="cell"><span class="cl">« Livré » ouvre le GPS vers le suivant<span>Un seul geste par arrêt. Si le suivant est à moins de 120 m, le GPS ne s’ouvre pas : tu y vas à pied.</span></span><input type="checkbox" class="switch" id="se-autonav"></label>
     <label class="cell"><span class="cl">Bip quand un colis est scanné</span><input type="checkbox" class="switch" id="se-sound"></label>
    </div>
    <p class="gtitle">Apparence</p>
@@ -1275,7 +1294,7 @@ const store = {
   set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); return true; } catch (e) { return false; } }
 };
 const today = () => new Date().toLocaleDateString('fr-CA');
-const def = () => ({ day: today(), v: 3, start: Object.assign({}, DEPOT), endMode: 'loop', end: null, time: '08:30', svc: 2, stops: [], order: [], opt: null, hist: [], demo: false, nav: null, group: true, sound: true, theme: 'dark', cityOrder: DEPOT_ORDER.slice(), orderOn: false });
+const def = () => ({ day: today(), tid: 't' + Date.now().toString(36) + Math.random().toString(36).slice(2, 5), v: 3, start: Object.assign({}, DEPOT), endMode: 'loop', end: null, time: '08:30', svc: 2, stops: [], order: [], opt: null, hist: [], demo: false, nav: null, autoNav: true, group: true, sound: true, theme: 'dark', cityOrder: DEPOT_ORDER.slice(), orderOn: false });
 const saved = store.get(KEY);
 let S = Object.assign(def(), saved && typeof saved === 'object' ? saved : {});
 S.v = 3; if (S.group == null) S.group = true; if (S.sound == null) S.sound = true; if (!['dark', 'auto', 'light'].includes(S.theme)) S.theme = 'dark';
@@ -1414,7 +1433,8 @@ function tagFor(s, loc, T) {
 const tagsMaybeWritten = () => tagCtx().on && (!!S.tagUse || Date.now() - (S.tagAt || 0) > 120000);
 function freezeTags() { const loc = ordered().filter(located), T = tagCtx(); let n = 0; for (const x of loc) if (!x.tag && tagFor(x, loc, T)) n++; return n; }
 const pkey = p => p.lat.toFixed(5) + ',' + p.lng.toFixed(5);
-const svcOf = s => (Number(S.svc) || 0) * 60 + 30 * ((s.qty || 1) - 1);
+// temps passé à un arrêt : ton vrai rythme appris (avec l'écart de la commune), + 30 s par colis en plus
+const svcOf = s => { const P = paceFit(); return Math.max(20, P.c + (P.city[ckey(zoneOf(s))] || 0)) + 30 * ((s.qty || 1) - 1); };
 const toMin = t => { const [h, m] = String(t || '08:30').split(':').map(Number); return (h || 0) * 60 + (m || 0); };
 const clock = v => { const x = Math.round(v), h = Math.floor(x / 60) % 24, mm = ((x % 60) + 60) % 60; return String(h).padStart(2, '0') + ':' + String(mm).padStart(2, '0'); };
 const dur = sec => { const m = Math.max(0, Math.round(sec / 60)); return m < 60 ? m + ' min' : Math.floor(m / 60) + ' h ' + String(m % 60).padStart(2, '0'); };
@@ -1513,7 +1533,7 @@ function navURL(app, p) {
   return isIOS ? `waze://?ll=${ll}&navigate=yes` : `https://waze.com/ul?ll=${ll}&navigate=yes`;
 }
 const telURL = p => 'tel:' + String(p).replace(/[^\d+]/g, '');
-const smsURL = p => 'sms:' + String(p).replace(/[^\d+]/g, '');
+const smsURL = (p, body) => 'sms:' + String(p).replace(/[^\d+]/g, '') + (body ? (isIOS ? '&' : '?') + 'body=' + encodeURIComponent(body) : '');
 function applyTheme() {
   const t = S.theme === 'auto' ? (matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark') : S.theme;
   document.documentElement.dataset.theme = t;
@@ -1567,7 +1587,7 @@ function closeSheet(id) {
 function ask(title, message, actions) {
   return new Promise(res => {
     $('#act-t').textContent = title; $('#act-m').textContent = message || ''; $('#act-m').hidden = !message;
-    $('#act-b').innerHTML = actions.map((a, i) => `<button class="ab${a.danger ? ' danger' : ''}" type="button" data-i="${i}">${esc(a.label)}</button>`).join('');
+    $('#act-b').innerHTML = actions.map((a, i) => a.href ? `<a class="ab" href="${esc(a.href)}" data-i="${i}">${esc(a.label)}</a>` : `<button class="ab${a.danger ? ' danger' : ''}" type="button" data-i="${i}">${esc(a.label)}</button>`).join('');
     const done = v => { closeSheet('sh-act'); res(v); };
     $('#act-b').onclick = e => { const b = e.target.closest('[data-i]'); if (!b) return; const a = actions[+b.dataset.i]; if (a.now) a.now(); done(a.value); };
     $('#act-cancel').onclick = () => done(null); $('#act-bd').onclick = () => done(null);
@@ -1604,26 +1624,92 @@ function seqStats(origin, list, endP) {
   if (endP && list.length) { const [a, b] = leg(prev, endP); t += a; d += b; }
   return { travel: t, dist: d };
 }
+// ===================== ton vrai rythme (appris sur tes livraisons) =====================
+// chaque livraison donne : le trajet prévu par le GPS depuis l'arrêt d'avant (x) et le temps réellement passé (y)
+// y ≈ f·x + c  →  f = ta conduite réelle par rapport au GPS, c = ton temps réel par arrêt, + un écart par commune
+const PACEK = 'mt-pace-v1';
+let paceHist = (() => { const v = store.get(PACEK); return v && Array.isArray(v.s) ? v.s : []; })(), paceC = null;
+const secOfDay = ts => { const d = new Date(ts); return d.getHours() * 3600 + d.getMinutes() * 60 + d.getSeconds(); };
+// arrêt d'où tu repars : le dernier livré, sinon le dépôt si tu as lancé le GPS depuis le dépôt
+function prevOf(s) {
+  let p = null; for (const x of S.stops) if (x !== s && x.status !== 'todo' && x.doneAt && located(x) && (!p || x.doneAt > p.doneAt)) p = x;
+  return p ? { p, t: p.doneAt } : S.goAt && S.start ? { p: S.start, t: S.goAt } : null;
+}
+function paceToday() {
+  if (S.demo) return [];
+  const L = S.stops.filter(s => s.status !== 'todo' && s.doneAt && located(s)).sort((a, b) => a.doneAt - b.doneAt), out = [];
+  let prev = S.goAt && S.start ? S.start : null, pt = S.goAt || 0;
+  for (const s of L) {
+    if (prev && s.doneAt > pt) out.push({ k: S.tid, d: S.day, x: Math.round(s.legX != null ? s.legX : leg(prev, s)[0]), y: Math.round((s.doneAt - pt) / 1000), c: ckey(zoneOf(s)), q: s.qty || 1 });
+    prev = s; pt = s.doneAt;
+  }
+  return out;
+}
+function paceSave() {
+  if (S.demo) return;
+  paceHist = paceHist.filter(x => x.k !== S.tid).concat(paceToday()).slice(-900); paceC = null;
+  try { store.set(PACEK, { v: 1, s: paceHist }); } catch (e) { paceHist = paceHist.slice(-300); try { store.set(PACEK, { v: 1, s: paceHist }); } catch (e2) {} }
+}
+function paceFit() {
+  let nd = 0, lt = 0; for (const s of S.stops) if (s.status !== 'todo' && s.doneAt) { nd++; if (s.doneAt > lt) lt = s.doneAt; }
+  const key = [nd, lt, paceHist.length, S.svc, S.tid, S.goAt || 0, S.demo ? 1 : 0, today()].join('|');
+  if (paceC && paceC.key === key) return paceC;
+  const c0 = Math.max(20, (Number(S.svc) || 0) * 60), f0 = 1.1, t0 = Date.parse(today());
+  const age = d => { const x = Date.parse(d); return isFinite(x) ? Math.max(0, (t0 - x) / 864e5) : 30; };
+  const tod = paceToday(), raw = paceHist.filter(x => x.k !== S.tid).map(x => Object.assign({ w: Math.max(.2, 1 - age(x.d) / 21) }, x)).concat(tod.map(x => Object.assign({ w: 2 }, x)));
+  const D = raw.map(x => ({ x: x.x, y: x.y - 30 * ((x.q || 1) - 1), w: x.w, c: x.c })).filter(p => p.x >= 0 && p.x <= 3600 && p.y >= 15 && p.y <= 1800 && p.y <= 3 * p.x + 1200);
+  // c = ce qui reste une fois le trajet retiré (sans les pauses ni les valeurs folles), f = sur les longs trajets seulement
+  // au départ, ton réglage compte pour 3 livraisons (et 1,1 × le GPS pour 4 longs trajets) : tes vraies livraisons prennent vite le dessus
+  let f = f0, c = c0, use = D;
+  for (let it = 0; it < 3; it++) {
+    const r = D.map(q => q.y - f * q.x);
+    use = D;
+    if (D.length >= 5) { const m = median(r), mad = Math.max(30, 1.4826 * median(r.map(v => Math.abs(v - m)))); use = D.filter((q, i) => Math.abs(r[i] - m) <= 3 * mad); }
+    let sw = 3, sc = 3 * c0; for (const q of use) { sw += q.w; sc += q.w * (q.y - f * q.x); }
+    c = Math.min(900, Math.max(20, sc / sw));
+    let fw = 4, fs = 4 * f0; for (const q of use) if (q.x >= 150) { fw += q.w; fs += q.w * Math.min(2.5, Math.max(.5, (q.y - c) / q.x)); }
+    f = Math.min(2.2, Math.max(.7, fs / fw));
+  }
+  const P = { f, c };
+  // écart par commune (immeubles, digicodes…) : à partir de 4 livraisons, ramené vers 0 tant qu'il y en a peu
+  const by = new Map(), city = {};
+  for (const q of use) { if (!q.c) continue; const e = by.get(q.c) || { s: 0, w: 0, n: 0 }; e.s += q.w * (q.y - P.f * q.x - P.c); e.w += q.w; e.n++; by.set(q.c, e); }
+  for (const [k, e] of by) if (e.n >= 4) city[k] = Math.round(Math.max(20 - P.c, Math.min(240, e.s / (e.w + 4))));
+  paceC = { key, f: P.f, c: P.c, city, n: use.length, nT: tod.length };
+  return paceC;
+}
 function schedule() {
   if (!S.start) return null;
-  const list = ordered().filter(located), t0 = toMin(S.time) * 60, eta = {}, miss = [];
+  const P = paceFit(), list = ordered().filter(located), t0 = toMin(S.time) * 60, eta = {}, miss = [];
   let t = t0, prev = S.start, travel = 0, dist = 0;
   for (const s of list) {
-    const [a, b] = leg(prev, s); t += a; travel += a; dist += b; eta[s.id] = t / 60;
+    const [a0, b] = leg(prev, s), a = a0 * P.f; t += a; travel += a; dist += b; eta[s.id] = t / 60;
     if (s.status === 'todo' && s.win && ((s.win.b != null && t / 60 > s.win.b) || (s.win.a != null && t / 60 < s.win.a))) miss.push(s);
     t += svcOf(s); prev = s;
   }
   const e = endPoint();
-  if (e && list.length) { const [a, b] = leg(prev, e); t += a; travel += a; dist += b; }
+  if (e && list.length) { const [a0, b] = leg(prev, e), a = a0 * P.f; t += a; travel += a; dist += b; }
   return { eta, miss, travel, dist, total: t - t0, end: t / 60 };
 }
+// heures d'arrivée en direct : depuis ta dernière livraison (ou maintenant si tu es en retard), à ton vrai rythme
 function liveEta() {
-  const list = ordered().filter(located), doneL = list.filter(s => s.status !== 'todo' && s.doneAt);
-  if (!doneL.length) { const sc = schedule(); return sc ? { eta: sc.eta, end: sc.end } : { eta: {}, end: null }; }
-  const last = doneL.reduce((x, y) => (y.doneAt > x.doneAt ? y : x)), eta = {};
-  let t = minutesOfDay(last.doneAt) * 60, prev = last;
-  for (const s of list) { if (s.status !== 'todo') continue; const [a] = leg(prev, s); t += a; eta[s.id] = t / 60; t += svcOf(s); prev = s; }
-  const e = endPoint(); if (e && prev !== last) t += leg(prev, e)[0];
+  const P = paceFit(), list = ordered().filter(located), todo = list.filter(s => s.status === 'todo'), eta = {};
+  if (!todo.length) return { eta, end: null };
+  const isToday = S.day === today(), nowS = secOfDay(Date.now());
+  let last = null; for (const s of list) if (s.status !== 'todo' && s.doneAt && (!last || s.doneAt > last.doneAt)) last = s;
+  let t, prev, since = 0, started = true;
+  if (last) { t = secOfDay(last.doneAt); prev = last; since = last.doneAt; }
+  else if (S.goAt && S.start && isToday) { t = secOfDay(S.goAt); prev = S.start; since = S.goAt; }
+  else if (S.start) { t = toMin(S.time) * 60; if (isToday) t = Math.max(t, nowS); prev = S.start; started = false; }
+  else return { eta, end: null };
+  todo.forEach((s, i) => {
+    let arr = t + P.f * leg(prev, s)[0];
+    if (i === 0 && s.arrival && s.arrival.t > since) arr = secOfDay(s.arrival.t);
+    eta[s.id] = arr / 60; t = arr + svcOf(s);
+    if (i === 0 && started && isToday) t = Math.max(t, nowS); // tu es encore à cet arrêt : la suite glisse avec l'heure
+    prev = s;
+  });
+  const e = endPoint(); if (e) t += P.f * leg(prev, e)[0];
   return { eta, end: t / 60 };
 }
 // centre du secteur : médiane des arrêts, sinon le dépôt
@@ -1885,7 +1971,7 @@ async function pumpAccess() {
       try { a = await computeAccess(s, from); } catch (e) { if (!e.code) { accQ.length = 0; break; } } // pas de réseau : on réessaiera
       if (!byId(s.id) || !located(s)) continue;
       s.acc = a ? Object.assign({ k: stKey(s) }, a) : { k: stKey(s), none: true };
-      save(); if (view === 'go' && s === curStop()) renderSoon();
+      save(); if (view === 'go' && ordered().filter(x => located(x) && x.status === 'todo').slice(0, 2).includes(s)) renderSoon(); // l'arrêt en cours, et le suivant (lien de « Livré »)
       await sleep(350);
     }
   } finally { accBusy = false; }
@@ -2381,7 +2467,7 @@ function addStop(x, extra = {}) {
 }
 function clearDemo() {
   if (!S.demo) return;
-  S = Object.assign(def(), { time: S.time, svc: S.svc, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn, endMode: S.endMode === 'fixed' ? 'loop' : S.endMode });
+  S = Object.assign(def(), { time: S.time, svc: S.svc, nav: S.nav, autoNav: S.autoNav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn, endMode: S.endMode === 'fixed' ? 'loop' : S.endMode });
   setMat(null); routeGeo = null; fitSig = '';
 }
 // adresse déjà dans la tournée ? (même numéro, même rue — même écrite autrement : « RES » / « Résidence » —, même commune)
@@ -2412,7 +2498,7 @@ function setStart(x) { clearDemo(); S.start = { label: x.label, lat: x.lat, lng:
 function setEnd(x) { S.end = { label: x.label, lat: x.lat, lng: x.lng }; S.opt = null; routeGeo = null; save(); render(); fillSettings(); toast('Arrivée enregistrée', { kind: 'ok' }); }
 function loadDemo(silent) {
   for (const s of S.stops) if (s.photo) dropPhoto(s.photo);
-  S = Object.assign(def(), { time: S.time || '08:30', svc: S.svc ?? 2, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn, demo: true, demoV: DEMO_V });
+  S = Object.assign(def(), { time: S.time || '08:30', svc: S.svc ?? 2, nav: S.nav, autoNav: S.autoNav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn, demo: true, demoV: DEMO_V });
   S.start = Object.assign({}, DEMO.start);
   for (const [label, lat, lng, note, win] of DEMO.stops) addStop({ label, lat, lng, banId: null, type: 'housenumber' }, { note: note || '', win: win || null, src: 'demo' });
   setMat(null); store.set(MAT, null); routeGeo = null; fitSig = '';
@@ -2430,7 +2516,7 @@ async function newTour() {
   const v = await ask('Nouvelle tournée', 'Tous les arrêts et leurs photos seront effacés. Ton dépôt, tes réglages, ton carnet et tes adresses déjà eues sont gardés.', [{ label: 'Tout effacer', danger: true, value: 'ok' }]);
   if (v !== 'ok') return;
   for (const s of S.stops) if (s.photo) dropPhoto(s.photo);
-  const keep = { start: S.demo ? Object.assign({}, DEPOT) : S.start, endMode: S.endMode, end: S.end, time: S.time, svc: S.svc, nav: S.nav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn };
+  const keep = { start: S.demo ? Object.assign({}, DEPOT) : S.start, endMode: S.endMode, end: S.end, time: S.time, svc: S.svc, nav: S.nav, autoNav: S.autoNav, group: S.group, sound: S.sound, theme: S.theme, cityOrder: S.cityOrder, orderOn: S.orderOn };
   S = Object.assign(def(), keep);
   setMat(null); store.set(MAT, null); routeGeo = null; fitSig = '';
   save(); closeSheet('sh-settings'); render(); toast('Nouvelle tournée prête', { kind: 'ok' });
@@ -2721,7 +2807,7 @@ function undo() {
   const h = S.hist.pop(); if (!h) return;
   S.order = h.order.filter(id => byId(id));
   for (const [id, st, at] of h.st) { const x = byId(id); if (x) { x.status = st; x.doneAt = at || undefined; } }
-  save(); render(); toast('Action annulée');
+  save(); paceSave(); render(); toast('Action annulée');
 }
 // position apprise : quand tu livres une adresse mal placée (rue entière), ta position GPS la corrige pour la prochaine fois
 function learnPos(s) {
@@ -2731,8 +2817,9 @@ function learnPos(s) {
   const m = memoEnsure(s); m.pos = { lat: me.lat, lng: me.lng, t: Date.now(), src: 'gps' }; memoSave();
   return true;
 }
-function goAction(g) {
+function goAction(g, el) {
   if (g === 'undo') return undo();
+  if (g === 'sms') { const c = curStop(); return c && smsMenu(c); }
   if (g === 'reopt') return optimize(true);
   if (g === 'retry') { pushHist(); for (const x of S.stops) if (x.status === 'fail') x.status = 'todo'; save(); render(); return optimize(true); }
   const s = curStop(); if (!s) return;
@@ -2741,18 +2828,30 @@ function goAction(g) {
   if (g === 'park') return rememberPark(s);
   if (g === 'open') return openStop(s.id);
   if (g === 'done' || g === 'fail' || g === 'later') {
+    // double appui involontaire : le 2e toucherait déjà l'arrêt suivant
+    if (Date.now() - (goAction.t || 0) < 700) return;
+    goAction.t = Date.now();
     haptic();
+    // « Livré » qui ouvre le GPS vers le suivant : on enregistre tout de suite (le GPS passe devant l'appli)
+    const nav = !!(el && el.dataset.gonav && g === 'done');
     const apply = () => {
       pushHist(); if (tagCtx().on) S.tagUse = true;
       if (g === 'later') S.order = S.order.filter(id => id !== s.id).concat(s.id);
-      else { s.status = g; s.doneAt = Date.now(); if (g === 'done') { learnPos(s); learnPark(s); } histAdd(s, g === 'done'); }
-      save(); render();
-      const c2 = $('#go .cur'); if (c2 && !reduced()) c2.classList.add('in');
-      const sc = $('#sc-go'); if (sc.scrollTop > 0) sc.scrollTo({ top: 0, behavior: reduced() ? 'auto' : 'smooth' });
-      toast(g === 'done' ? 'Livré' : g === 'fail' ? 'Noté absent' : 'Repoussé à la fin', { kind: g === 'done' ? 'ok' : 'info', action: 'Annuler', onAction: undo });
+      else {
+        const pv = prevOf(s); if (pv) s.legX = Math.round(leg(pv.p, s)[0]); else delete s.legX;
+        s.status = g; s.doneAt = Date.now(); if (g === 'done') { learnPos(s); learnPark(s); } histAdd(s, g === 'done');
+      }
+      save(); if (g !== 'later') paceSave();
+      const fin = () => {
+        render();
+        const c2 = $('#go .cur'); if (c2 && !reduced() && !nav) c2.classList.add('in');
+        const sc = $('#sc-go'); if (sc.scrollTop > 0) sc.scrollTo({ top: 0, behavior: reduced() || nav ? 'auto' : 'smooth' });
+        toast(g === 'done' ? (nav ? 'Livré · GPS vers le suivant' : 'Livré') : g === 'fail' ? 'Noté absent' : 'Repoussé à la fin', { kind: g === 'done' ? 'ok' : 'info', action: 'Annuler', onAction: undo });
+      };
+      if (nav) setTimeout(fin, 0); else fin(); // le lien du GPS reste en place le temps que le téléphone l'ouvre
     };
     const card = $('#go .cur');
-    if (card && !reduced()) { card.classList.add(g === 'done' ? 'out-l' : 'out-d'); setTimeout(apply, 190); } else apply();
+    if (card && !reduced() && !nav) { card.classList.add(g === 'done' ? 'out-l' : 'out-d'); setTimeout(apply, 190); } else apply();
   }
 }
 function rememberPark(s) {
@@ -2773,7 +2872,20 @@ function watchMe() {
 function openStop(id) { if (!byId(id)) return; editId = id; fixPick = null; fillStop(); openSheet('sh-stop'); }
 function whoHTML(s) {
   if (!s.person && !s.phone) return '';
-  return `<div class="who">${s.person ? `<b>${ico('user')}${esc(s.person)}</b>` : ''}${s.phone ? `<span class="calls"><a href="${esc(telURL(s.phone))}" aria-label="Appeler ${esc(s.phone)}">${ico('phone')}</a><a class="sms" href="${esc(smsURL(s.phone))}" aria-label="Envoyer un SMS">${ico('msg')}</a></span>` : ''}</div>`;
+  return `<div class="who">${s.person ? `<b>${ico('user')}${esc(s.person)}</b>` : ''}${s.phone ? `<span class="calls"><a href="${esc(telURL(s.phone))}" aria-label="Appeler ${esc(s.phone)}">${ico('phone')}</a><button type="button" class="sms" data-sms="${esc(s.id)}" aria-label="Envoyer un SMS">${ico('msg')}</button></span>` : ''}</div>`;
+}
+// SMS prêts à envoyer : l'heure d'arrivée vient de ton vrai rythme
+function smsMenu(s) {
+  if (!s || !s.phone) return;
+  const e = s.status === 'todo' ? liveEta().eta[s.id] : null, mins = e != null && S.day === today() ? Math.round((e * 60 - secOfDay(Date.now())) / 60) : null;
+  const hi = 'Bonjour, c’est votre livreur DPD. ', T = [];
+  if (mins != null && mins >= 2 && mins <= 45) T.push({ label: `J’arrive dans ${mins} min`, body: hi + `J’arrive chez vous dans environ ${mins} minutes avec votre colis.` });
+  else if (mins != null && mins > 45 && mins <= 300) { const hm = clock(Math.round(e / 5) * 5).replace(':', ' h ').replace(/^0/, ''); T.push({ label: `J’arrive vers ${hm}`, body: hi + `Je passerai chez vous vers ${hm} avec votre colis.` }); }
+  T.push({ label: 'Je suis devant chez vous', body: hi + 'Je suis devant chez vous avec votre colis.' });
+  T.push({ label: 'Personne ne répond', body: hi + 'Je suis devant chez vous mais personne ne répond. Pouvez-vous me rappeler ?' });
+  T.push({ label: 'Je ne trouve pas l’adresse', body: hi + 'Je n’arrive pas à trouver votre adresse. Pouvez-vous m’indiquer comment accéder chez vous ?' });
+  T.push({ label: 'Message vide', body: '' });
+  ask('SMS à ' + (s.person || s.phone), 'Il s’ouvre prêt à partir dans Messages, tu n’as plus qu’à envoyer.', T.map(x => ({ label: x.label, href: smsURL(s.phone, x.body) })));
 }
 function fillStop() {
   const s = byId(editId); if (!s) return;
@@ -2801,6 +2913,10 @@ function fillStop() {
   $('#st-keep').checked = true;
   $('#st-moves').hidden = !ok || s.status !== 'todo';
   $('#st-go').innerHTML = ok ? navBlock(s, true) : '';
+  // statut depuis la fiche : rattraper un arrêt oublié sans ouvrir le GPS, ou corriger une erreur
+  $('#st-stat').innerHTML = !ok ? '' : s.status === 'todo'
+    ? `<button class="btn soft ok" type="button" data-st="s-done">${ico('check')}Déjà livré</button><button class="btn soft ko" type="button" data-st="s-fail">Absent</button>`
+    : `<p>${s.status === 'done' ? 'Livré' : 'Noté absent'}${s.doneAt ? ' à ' + clock(minutesOfDay(s.doneAt)) : ''}</p><button class="btn soft" type="button" data-st="s-todo" style="grid-column:1/-1">${ico('refresh')}Remettre à livrer</button>`;
 }
 function saveStop() {
   const s = byId(editId); if (!s) { closeSheet('sh-stop'); return; }
@@ -2871,6 +2987,13 @@ function stAct(a) {
   if (a === 'pin') return startPick(s.id);
   if (a === 'q-' || a === 'q+') { const q = $('#st-qty'); q.textContent = Math.max(1, Math.min(99, (parseInt(q.textContent, 10) || 1) + (a === 'q+' ? 1 : -1))); return; }
   if (a.startsWith('mv-')) return moveStop(a.slice(3));
+  if (a === 's-done' || a === 's-fail' || a === 's-todo') {
+    pushHist(); if (tagCtx().on) S.tagUse = true;
+    if (a === 's-todo') { s.status = 'todo'; delete s.doneAt; delete s.legX; }
+    else { const pv = prevOf(s); if (pv) s.legX = Math.round(leg(pv.p, s)[0]); else delete s.legX; s.status = a === 's-done' ? 'done' : 'fail'; s.doneAt = Date.now(); histAdd(s, a === 's-done'); }
+    save(); paceSave(); closeSheet('sh-stop'); render();
+    toast(a === 's-todo' ? 'Remis à livrer' : a === 's-done' ? 'Livré' : 'Noté absent', { kind: a === 's-done' ? 'ok' : 'info', action: 'Annuler', onAction: undo });
+  }
 }
 function navBlock(s, compact) {
   const t = navTarget(s);
@@ -2909,6 +3032,10 @@ function fillSettings() {
   $('#se-time').value = S.time; $('#se-svc').textContent = S.svc + ' min';
   $('#se-order').textContent = (S.orderOn ? 'Toujours : ' : 'Comparé : ') + (S.cityOrder || []).map(shortCity).join(' → ');
   segSet('#se-nav', S.nav || ''); $('#se-group').checked = !!S.group; $('#se-sound').checked = !!S.sound; segSet('#se-theme', S.theme);
+  $('#se-autonav').checked = S.autoNav !== false;
+  const P = paceFit(), ms = v => { const x = Math.round(v / 5) * 5, m = Math.floor(x / 60), r = x % 60; return m ? m + ' min' + (r ? ' ' + String(r).padStart(2, '0') : '') : r + ' s'; };
+  const fr = Math.round((P.f - 1) * 100);
+  $('#se-svc-l').textContent = P.n >= 5 ? `Ton vrai rythme, appris sur ${plural(P.n, 'livraison')} : ${ms(P.c)} par arrêt, conduite ${Math.abs(fr) < 4 ? 'comme le GPS' : Math.abs(fr) + ' % plus ' + (fr > 0 ? 'lente' : 'rapide') + ' que le GPS'}. Ce réglage ne sert qu’au départ.` : 'Point de départ : l’appli apprend ton vrai rythme dès tes premières livraisons et recalcule les heures en direct.';
 }
 function openMemo(k) {
   const v = memo[k]; if (!v) return; memoKey = k;
@@ -2920,6 +3047,16 @@ function openMemo(k) {
 // ===================== affichage =====================
 function safe(f, name) { try { f(); } catch (e) { console.warn('ImApp', name, e); if (!safe.t || Date.now() - safe.t > 8000) { safe.t = Date.now(); toast('Petit souci d’affichage, tes données sont gardées', { kind: 'warn' }); } } }
 function render() { safe(computeFar, 'far'); safe(renderPrep, 'prep'); safe(renderGo, 'go'); safe(renderBook, 'book'); if (view === 'map') safe(renderMap, 'map'); safe(renderBadge, 'badge'); }
+// les heures avancent toutes seules : toutes les 20 s, et dès que tu reviens dans l'appli (après le GPS)
+function tickEta() {
+  if (document.hidden || !S.stops.some(s => s.status === 'todo')) return;
+  const live = liveEta();
+  for (const b of $$('[data-eta]')) { const v = live.eta[b.dataset.eta]; if (v != null) b.textContent = clock(v); }
+  if (live.end != null) for (const x of $$('[data-end]')) x.textContent = clock(live.end);
+  const ce = $('#go [data-cureta]'), c = curStop(); if (ce && c) ce.outerHTML = curEtaHTML(c, live);
+}
+setInterval(() => safe(tickEta, 'tick'), 20000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden) safe(tickEta, 'tick'); });
 function renderNet() { $('#h-off').innerHTML = net === false ? '<span class="offpill">Hors ligne</span>' : ''; }
 let TAGS = { on: false, used: new Set() };
 function rowHTML(s, num, sc, next) {
@@ -2927,7 +3064,7 @@ function rowHTML(s, num, sc, next) {
   const bad = eta != null && s.win && ((s.win.b != null && eta > s.win.b) || (s.win.a != null && eta < s.win.a));
   const bits = [s.person, s.qty > 1 ? s.qty + ' colis' : '', s.note || s.info, s.win ? Core.winText(s.win) : ''].filter(Boolean);
   const sub = s.zone && ok ? [stCity(s) + ' (juste à côté)', ...bits].join(' · ') : bits.join(' · ') || (ok || s.city ? stCity(s) : (s.query || 'Touche pour compléter'));
-  const right = s.status === 'done' ? `<span class="stt ok">${s.doneAt ? clock(minutesOfDay(s.doneAt)) : 'Livré'}</span>` : s.status === 'fail' ? '<span class="stt ko">Absent</span>' : eta != null ? `<b class="eta${bad ? ' bad' : ''}">${clock(eta)}</b>` : '';
+  const right = s.status === 'done' ? `<span class="stt ok">${s.doneAt ? clock(minutesOfDay(s.doneAt)) : 'Livré'}</span>` : s.status === 'fail' ? '<span class="stt ko">Absent</span>' : eta != null ? `<b class="eta${bad ? ' bad' : ''}" data-eta="${esc(s.id)}">${clock(eta)}</b>` : '';
   const flag = s.status !== 'todo' ? '' : s.pending ? '<span class="pill acc">Localisation…</span>' : !ok ? '<span class="pill bad">À placer</span>' : far ? '<span class="pill bad">Loin</span>' : s.verify ? '<span class="pill warn">À vérifier</span>' : bad ? '<span class="pill warn">Créneau</span>' : s.approx ? `<span class="pill">${s.posHow ? '≈ n°' : '≈ rue'}</span>` : '';
   const title = ok || s.street ? stStreet(s) : (s.label || 'Adresse inconnue');
   return `<li class="row ${s.status}${ok ? '' : ' lost'}${next ? ' next' : ''}" data-id="${esc(s.id)}"><span class="num">${s.status === 'done' ? '✓' : ok ? esc(shownNum(s, num, TAGS)) : s.pending ? '…' : '?'}</span>${s.photo ? `<img class="thumb" data-photo="${esc(s.photo)}" alt="">` : ''}<span class="rt"><b>${esc(title)}</b><span>${esc(sub)}</span></span><span class="rm">${right}${flag}</span></li>`;
@@ -2935,6 +3072,7 @@ function rowHTML(s, num, sc, next) {
 function renderPrep() {
   TAGS = tagCtx();
   const all = ordered(), loc = all.filter(located), todo = loc.filter(s => s.status === 'todo'), sc = schedule();
+  if (sc && todo.length) { const lv = liveEta(); sc.eta = Object.assign({}, sc.eta, lv.eta); if (lv.end != null) sc.end = lv.end; }
   $('#h-date').textContent = dateLabel();
   renderNet();
   const parcels = all.reduce((a, s) => a + (s.qty || 1), 0), doneN = loc.filter(s => s.status !== 'todo').length;
@@ -2947,7 +3085,7 @@ function renderPrep() {
     const state = S.opt && !S.opt.manual ? (doneN ? '<span class="chip acc">En livraison</span>' : `<span class="chip ok">${ico('check')}Optimisée</span>`) : todo.length >= 2 ? `<span class="chip warn">${ico('bolt')}À optimiser</span>` : '<span class="chip">En préparation</span>';
     hero = `<div class="hero"><div class="row1">${state}${S.demo ? '<span class="chip">Exemple</span>' : ''}</div>
 <div class="big"><b>${loc.length}</b><span>${loc.length > 1 ? 'arrêts' : 'arrêt'} · ${plural(parcels, 'colis', 'colis')}</span></div>
-<div class="kp"><div><b>${sc && loc.length ? km(sc.dist) : '–'}</b><span>de route</span></div><div><b>${sc && loc.length ? dur(sc.travel) : '–'}</b><span>de conduite</span></div><div><b>${sc && loc.length ? clock(sc.end) : '–'}</b><span>fin estimée</span></div></div>
+<div class="kp"><div><b>${sc && loc.length ? km(sc.dist) : '–'}</b><span>de route</span></div><div><b>${sc && loc.length ? dur(sc.travel) : '–'}</b><span>de conduite</span></div><div><b${todo.length ? ' data-end' : ''}>${sc && loc.length ? clock(sc.end) : '–'}</b><span>fin estimée</span></div></div>
 ${doneN ? `<div class="prog"><i style="width:${Math.round(doneN / Math.max(1, loc.length) * 100)}%"></i></div>` : ''}</div>`;
   }
   $('#hero').innerHTML = hero;
@@ -2995,7 +3133,23 @@ function cmpHTML(o) {
 function renderBadge() { const left = S.stops.filter(s => located(s) && s.status === 'todo').length, b = $('#go-bdg'); b.hidden = !left; b.textContent = left > 99 ? '99+' : left; }
 function goHead(done, total, end) {
   const p = total ? done / total : 0, C = 2 * Math.PI * 30;
-  return `<header class="top"><div class="gohead"><div><h1 class="h1">Livraison</h1><p class="sub">${total ? `${done} sur ${total} · ${plural(total - done, 'restant')}` : 'Aucun arrêt'}${end != null && total > done ? ` · fin vers ${clock(end)}` : ''}</p></div>${total ? `<svg class="ring" viewBox="0 0 72 72" aria-label="${Math.round(p * 100)} % fait"><circle cx="36" cy="36" r="30" class="r0"/><circle cx="36" cy="36" r="30" class="r1" style="stroke-dasharray:${C.toFixed(1)};stroke-dashoffset:${(C * (1 - p)).toFixed(1)}"/><text x="36" y="41.5" text-anchor="middle">${Math.round(p * 100)}%</text></svg>` : ''}</div></header>`;
+  return `<header class="top"><div class="gohead"><div><h1 class="h1">Livraison</h1><p class="sub">${total ? `${done} sur ${total} · ${plural(total - done, 'restant')}` : 'Aucun arrêt'}${end != null && total > done ? ` · fin vers <span data-end>${clock(end)}</span>` : ''}</p></div>${total ? `<svg class="ring" viewBox="0 0 72 72" aria-label="${Math.round(p * 100)} % fait"><circle cx="36" cy="36" r="30" class="r0"/><circle cx="36" cy="36" r="30" class="r1" style="stroke-dasharray:${C.toFixed(1)};stroke-dashoffset:${(C * (1 - p)).toFixed(1)}"/><text x="36" y="41.5" text-anchor="middle">${Math.round(p * 100)}%</text></svg>` : ''}</div></header>`;
+}
+// arrêts qui suivent, à moins de 120 m de celui-ci (à vol d'oiseau, de porte à porte ou de place à place)
+const walkDist = (a, b) => Math.max(10, Math.round(Math.min(Core.hav(a, b), Core.hav(navTarget(a), navTarget(b))) / 10) * 10);
+function walkGroup(cur, loc) {
+  const out = [];
+  for (let i = loc.indexOf(cur) + 1; i < loc.length && out.length < 4; i++) {
+    const s = loc[i]; if (s.status !== 'todo') continue;
+    if (Math.min(Core.hav(cur, s), Core.hav(navTarget(cur), navTarget(s))) > 120) break;
+    out.push(s);
+  }
+  return out;
+}
+function curEtaHTML(cur, live) {
+  const e = cur && live.eta[cur.id]; if (e == null || S.day !== today()) return '<p class="cur-eta" data-cureta hidden></p>';
+  const left = e * 60 - secOfDay(Date.now());
+  return left > 45 && left < 3 * 3600 ? `<p class="cur-eta" data-cureta>Arrivée vers ${clock(e)} · dans ${dur(left)}</p>` : '<p class="cur-eta" data-cureta hidden></p>';
 }
 function renderGo() {
   TAGS = tagCtx();
@@ -3005,13 +3159,22 @@ function renderGo() {
   if (!cur) {
     const ok = loc.filter(s => s.status === 'done'), ko = loc.filter(s => s.status === 'fail');
     const ts = ok.concat(ko).map(s => s.doneAt).filter(Boolean), span = ts.length > 1 ? (Math.max(...ts) - Math.min(...ts)) / 1000 : 0;
-    el.innerHTML = goHead(done, loc.length, null) + `<div class="wrap"><div class="fin"><div class="fin-ic">${ico('flag')}</div><h2>Tournée terminée</h2><p>${plural(ok.length, 'livraison')} · ${plural(ko.length, 'absent')}${span ? ' · ' + dur(span) + ' du premier au dernier colis' : ''}</p>${ko.length ? `<button class="btn primary wide" data-g="retry">${ico('refresh')}Repasser chez les absents</button>` : ''}<button class="btn plain" data-g="undo"${S.hist.length ? '' : ' disabled'}>Annuler la dernière action</button></div>${ko.length ? `<h3 class="sec">Absents</h3><ul class="list">${ko.map(s => rowHTML(s, loc.indexOf(s) + 1, null)).join('')}</ul>` : ''}</div>`;
+    el.innerHTML = goHead(done, loc.length, null) + `<div class="wrap"><div class="fin"><div class="fin-ic">${ico('flag')}</div><h2>Tournée terminée</h2><p>${plural(ok.length, 'livraison')} · ${plural(ko.length, 'absent')}${span ? ' · ' + dur(span) + ' du premier au dernier colis' : ''}${span >= 1200 ? ' · ' + Math.round((ok.length + ko.length) / (span / 3600)) + ' arrêts à l’heure' : ''}</p>${ko.length ? `<button class="btn primary wide" data-g="retry">${ico('refresh')}Repasser chez les absents</button>` : ''}<button class="btn plain" data-g="undo"${S.hist.length ? '' : ' disabled'}>Annuler la dernière action</button></div>${ko.length ? `<h3 class="sec">Absents</h3><ul class="list">${ko.map(s => rowHTML(s, loc.indexOf(s) + 1, null)).join('')}</ul>` : ''}</div>`;
     return;
   }
   const pos = loc.indexOf(cur) + 1, m = memoGet(cur), park = m && m.park, e = live.eta[cur.id];
   const bad = e != null && cur.win && ((cur.win.b != null && e > cur.win.b) || (cur.win.a != null && e < cur.win.a));
-  const nexts = loc.filter(s => s.status === 'todo' && s !== cur).slice(0, 5);
+  const nexts = loc.filter(s => s.status === 'todo' && s !== cur).slice(0, 5), num = x => esc(shownNum(x, loc.indexOf(x) + 1, TAGS));
+  // les arrêts suivants à pied d'ici : tu prends leurs colis d'un coup, et « Livré » n'ouvre pas le GPS pour eux
+  const walk = walkGroup(cur, loc), nx = nexts[0] || null, walkNext = !!(nx && walk[0] === nx);
+  const auto = !!(S.nav && S.autoNav !== false && nx && !walkNext);
+  const okSub = auto ? `puis GPS → ${num(nx)}` : walkNext ? `à pied · ${walkDist(cur, nx)}\u00a0m` : !nx ? 'dernier arrêt' : '';
+  const okIn = `${ico('check')}<span class="dl"><b>Livré</b>${okSub ? `<small>${okSub}</small>` : ''}</span>`;
+  const okBtn = auto ? `<a class="d-ok" data-g="done" data-gonav="1" href="${esc(navURL(S.nav, navTarget(nx)))}" target="_blank" rel="noopener">${okIn}</a>` : `<button class="d-ok" data-g="done">${okIn}</button>`;
+  // créneaux (Predict, « pas avant… ») qui vont être ratés au rythme actuel
+  const lateW = loc.filter(s => s.status === 'todo' && s !== cur && s.win && s.win.b != null && live.eta[s.id] != null && live.eta[s.id] > s.win.b + 2);
   el.innerHTML = goHead(done, loc.length, live.end) + `<div class="wrap">
+${lateW.length ? `<button class="notice warn" data-g="reopt">${ico('clock')}<span class="nt"><b>${lateW.length > 1 ? lateW.length + ' créneaux vont être ratés' : 'Un créneau va être raté'}</b><span>${lateW.slice(0, 3).map(s => `n° ${num(s)} prévu ${clock(live.eta[s.id])}, avant ${clock(s.win.b)}`).join(' · ')}. Touche pour recalculer la suite.</span></span></button>` : ''}
 <article class="cur">${cur.photo ? `<button class="cur-photo" data-g="photo-view" aria-label="Agrandir la photo du colis"><img data-photo="${esc(cur.photo)}" alt="Photo du colis"><span class="zoom">${ico('expand')}</span></button>` : ''}
 <div class="cur-b"><div class="cur-tags"><span class="num lg">${esc(shownNum(cur, pos, TAGS))}</span><span class="cur-city">${esc(stCity(cur))}</span>${cur.win ? `<span class="pill${bad ? ' warn' : ''}">${esc(Core.winText(cur.win))}</span>` : ''}${cur.qty > 1 ? `<span class="pill acc">${cur.qty} colis</span>` : ''}${cur.verify ? '<span class="pill warn">À vérifier</span>' : ''}${cur.approx ? `<span class="pill">${cur.posHow ? '≈ n°' : '≈ rue'}</span>` : ''}</div>
 <h2 class="cur-street">${esc(stStreet(cur))}</h2>
@@ -3020,10 +3183,11 @@ ${cur.info ? `<p class="cur-info">${ico('info')}<span>${esc(cur.info)}</span></p
 ${cur.note ? `<p class="cur-note">${ico('note')}<span>${esc(cur.note)}</span></p>` : ''}
 ${park ? `<p class="cur-park">${ico('park')}<span>${park.auto ? 'Ta place de la dernière fois : le GPS t’y emmène' : 'Place mémorisée : le GPS t’y emmène'}</span></p>` : accOf(cur) && accOf(cur).kind === 'entree' ? `<p class="cur-park">${ico('nav')}<span>Entrée par ${esc(accOf(cur).via)} : le GPS t’y emmène</span></p>` : ''}
 ${(cur.parcels || []).length ? `<div class="parcels">${cur.parcels.map(n => `<span>…${esc(n.slice(-4))}</span>`).join('')}</div>` : ''}
-${e != null ? `<p class="cur-eta">Prévu vers ${clock(e)}</p>` : ''}
+${walk.length ? `<p class="cur-walk">${ico('box')}<span>À pied d’ici, prends aussi ${walk.map(x => `<b class="wn">${num(x)}</b>`).join(' ')} <small>(${walk.length > 1 ? 'jusqu’à ' : ''}${walkDist(cur, walk[walk.length - 1])}\u00a0m)</small></span></p>` : ''}
+${curEtaHTML(cur, live)}
 ${navBlock(cur, false)}
 </div></article>
-<div class="dacts"><button class="d-ok" data-g="done">${ico('check')}Livré</button><button class="d-ko" data-g="fail">Absent</button><button class="d-later" data-g="later">Plus tard</button></div>
+<div class="dacts">${okBtn}<button class="d-ko" data-g="fail">Absent</button><button class="d-later" data-g="later">Plus tard</button></div>
 <div class="dtools"><button data-g="photo">${ico('camera')}${cur.photo ? 'Reprendre la photo' : 'Photo du colis'}</button><button data-g="park">${ico('park')}${park ? 'Mettre à jour ma place' : 'Mémoriser ma place'}</button><button data-g="reopt">${ico('refresh')}Recalculer la suite</button></div>
 ${S.hist.length ? `<button class="btn plain" data-g="undo" style="justify-self:center;min-height:40px;font-size:15px">Annuler la dernière action</button>` : ''}
 ${nexts.length ? `<h3 class="sec">Ensuite</h3><ul class="list">${nexts.map(s => rowHTML(s, loc.indexOf(s) + 1, live)).join('')}</ul>` : ''}
@@ -3179,11 +3343,13 @@ document.addEventListener('click', e => {
   const t = e.target;
   if (!t.closest('.qwrap')) closeDrop();
   const cl = t.closest('[data-close]'); if (cl) { closeSheet(cl.closest('.sheet').id); return; }
+  if (t.closest('a.btn-go, .navchoose a') && t.closest('#go') && !S.stops.some(x => x.status !== 'todo' && x.doneAt) && !S.demo) { S.goAt = Date.now(); save(); }
   const nv = t.closest('[data-nav]'); if (nv) { S.nav = nv.dataset.nav; save(); setTimeout(() => { render(); if (editId) fillStop(); }, 600); return; }
   const alt = t.closest('[data-alt]'); if (alt) { applyAlt(alt.dataset.alt); return; }
   const act = t.closest('[data-act]'); if (act) { doAct(act.dataset.act); return; }
   const st = t.closest('[data-st]'); if (st) { stAct(st.dataset.st); return; }
-  const g = t.closest('[data-g]'); if (g) { if (!g.disabled) goAction(g.dataset.g); return; }
+  const g = t.closest('[data-g]'); if (g) { if (!g.disabled) goAction(g.dataset.g, g); return; }
+  const sm = t.closest('[data-sms]'); if (sm) { const x = byId(sm.dataset.sms); if (x) smsMenu(x); return; }
   const po = t.closest('.pop-open'); if (po) { openStop(po.dataset.id); return; }
   const sl = t.closest('#sc-last'); if (sl) { if (sl.dataset.id && byId(sl.dataset.id)) { closeScanner(); openStop(sl.dataset.id); } return; }
   const row = t.closest('.row[data-id]'); if (row) { openStop(row.dataset.id); return; }
@@ -3264,6 +3430,7 @@ $('#se-time').addEventListener('change', e => { if (e.target.value) { S.time = e
 $('#se-svc-m').addEventListener('click', () => { S.svc = Math.max(0, (Number(S.svc) || 0) - 1); save(); fillSettings(); render(); });
 $('#se-svc-p').addEventListener('click', () => { S.svc = Math.min(30, (Number(S.svc) || 0) + 1); save(); fillSettings(); render(); });
 $('#se-group').addEventListener('change', e => { S.group = e.target.checked; S.opt = S.opt && !S.opt.manual ? null : S.opt; save(); render(); });
+$('#se-autonav').addEventListener('change', e => { S.autoNav = e.target.checked; save(); render(); });
 $('#se-sound').addEventListener('change', e => { S.sound = e.target.checked; save(); if (S.sound) { unlockAudio(); beep('hit'); } });
 $('#se-clear-hist').addEventListener('click', async () => { const v = await ask('Oublier les adresses déjà eues ?', 'Elles ne seront plus proposées quand tu tapes une adresse.', [{ label: 'Oublier', danger: true, value: 'ok' }]); if (v !== 'ok') return; addrHist = {}; histSave(); toast('Adresses oubliées'); });
 $('#se-clear-memo').addEventListener('click', async () => { const v = await ask('Vider le carnet ?', 'Notes, places et positions corrigées seront effacées.', [{ label: 'Vider le carnet', danger: true, value: 'ok' }]); if (v !== 'ok') return; memo = {}; memoSave(); render(); toast('Carnet vidé'); });
@@ -3297,7 +3464,7 @@ geocode('paris', { limit: 1, bias: false }).then(() => pumpLocate()).catch(() =>
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 setInterval(() => { if (S.stops.some(s => s.pending) && !locRunning) { if (net === false) geocode('paris', { limit: 1, bias: false }).then(() => pumpLocate()).catch(() => {}); else pumpLocate(); } }, 20000);
 // pour les essais : mode du lecteur de codes (worker / page)
-window.ImAppDebug = { zx: () => ZX.mode(), hits: () => Scan.hits || 0 };
+window.ImAppDebug = { zx: () => ZX.mode(), hits: () => Scan.hits || 0, pace: () => { const P = paceFit(); return { f: P.f, c: P.c, n: P.n, nT: P.nT, city: P.city }; }, eta: () => liveEta() };
 // préchargement discret du lecteur de codes (pour un scan instantané)
 setTimeout(() => { if (!Scan.on) ZX.init().catch(() => {}); }, 2500);
 }
